@@ -30,15 +30,40 @@ fn part1(input: &str) -> Result<i32> {
         if x == 0 {
             times_zero += 1;
         }
-
-        println!("{} {} {} => {}", line, dir, steps, x);
     }
     Ok(times_zero)
 }
 
-fn part2(_input: &str) -> Result<i32> {
-    println!("Day 01 Part 2: Not implemented");
-    Ok(0)
+fn part2(input: &str) -> Result<i32> {
+    let mut x = 50;
+    let mut times_zero = 0;
+    for line in input.lines() {
+        let direction = &line[0..1];
+        let steps = &line[1..].parse::<i32>().unwrap();
+        let dir = match direction {
+            "L" => -1,
+            "R" => 1,
+            _ => anyhow::bail!("Invalid direction: {}", direction),
+        };
+
+        let rotations = steps / 100;
+        times_zero += rotations;
+
+        let delta = steps % 100;
+        x += dir * delta;
+        if x < 0 {
+            if delta != i32::abs(x) {
+                times_zero += 1;
+            }
+            x = 100 + x;
+        } else if x > 99 {
+            x = x - 100;
+            times_zero += 1;
+        } else if x == 0 {
+            times_zero += 1;
+        }
+    }
+    Ok(times_zero)
 }
 
 #[cfg(test)]
@@ -67,7 +92,7 @@ L82";
     #[test]
     fn test_part2() -> Result<()> {
         let r = part2(TEST_INPUT)?;
-        assert_eq!(r, 0);
+        assert_eq!(r, 6);
         Ok(())
     }
 }
