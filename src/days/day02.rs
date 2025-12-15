@@ -22,7 +22,7 @@ fn part1(input: &str) -> Result<u64> {
         for i in range.0..=range.1 {
             digits.clear();
             get_digits(i, &mut digits);
-            let is_invalid = contains_duplicated_digits_sequence2(&digits);
+            let is_invalid = contains_duplicated_digits_sequence2(&digits, 2);
             if is_invalid {
                 total_invalid_ids += i;
                 //println!("Invalid ID: {}", i);
@@ -31,6 +31,28 @@ fn part1(input: &str) -> Result<u64> {
     }
     Ok(total_invalid_ids)
 }
+
+
+fn part2(input: &str) -> Result<u64> {
+    let ranges = parse_input(input)?;
+    let mut total_invalid_ids = 0;
+
+    let mut digits = Vec::new();
+
+    for range in ranges {
+        for i in range.0..=range.1 {
+            digits.clear();
+            get_digits(i, &mut digits);
+            let is_invalid = contains_duplicated_digits_sequence2_many(&digits);
+            if is_invalid {
+                total_invalid_ids += i;
+                //println!("Invalid ID: {}", i);
+            }
+        }
+    }
+    Ok(total_invalid_ids)
+}
+
 
 // This is too thorough
 fn contains_duplicated_digits_sequence(digits: &Vec<i32>) -> bool {
@@ -53,19 +75,33 @@ fn contains_duplicated_digits_sequence(digits: &Vec<i32>) -> bool {
 }
 
 
-fn contains_duplicated_digits_sequence2(digits: &Vec<u64>) -> bool {
-    if digits.len() % 2 != 0 {
-        return false;
-    }
-    let seq_length = digits.len()/2;
-    for i in 0..seq_length {
-        if digits[i] != digits[i + seq_length] {
-            return false;
+fn contains_duplicated_digits_sequence2_many(digits: &Vec<u64>) -> bool {
+    let mut mult = 2;
+    while (digits.len() / mult) != 0 {
+        if contains_duplicated_digits_sequence2(digits, mult) {
+            return true;
         }
+        mult += 1;
     }
-    true
+    false
 }
 
+
+
+fn contains_duplicated_digits_sequence2(digits: &Vec<u64>, n: usize) -> bool {
+    if digits.len() % n != 0 {
+        return false;
+    }
+    let seq_length = digits.len()/n;
+    for i in 0..seq_length {
+        for j in 1..n {
+            if digits[i] != digits[i + (j * seq_length)] {
+                return false;
+            }
+        }
+    }
+    return true;
+}
 
 fn get_digits(i: u64, digits: &mut Vec<u64>) {
     let mut n = i;
@@ -74,10 +110,6 @@ fn get_digits(i: u64, digits: &mut Vec<u64>) {
         n /= 10;
     }
     digits.reverse();
-}
-
-fn part2(_input: &str) -> Result<u64> {
-    Ok(0)
 }
 
 
@@ -121,11 +153,11 @@ mod tests {
 
     #[test]
     fn test_contains_duplicated_digits_sequence2() -> Result<()>  {
-        assert_eq!(contains_duplicated_digits_sequence2(&vec![1, 2, 3, 4]), false);
-        assert_eq!(contains_duplicated_digits_sequence2(&vec![1, 0, 0, 0]), false);
+        assert_eq!(contains_duplicated_digits_sequence2(&vec![1, 2, 3, 4], 2), false);
+        assert_eq!(contains_duplicated_digits_sequence2(&vec![1, 0, 0, 0], 2), false);
 
-        assert_eq!(contains_duplicated_digits_sequence2(&vec![1, 2, 1, 2]), true);
-        assert_eq!(contains_duplicated_digits_sequence2(&vec![1, 1]), true);
+        assert_eq!(contains_duplicated_digits_sequence2(&vec![1, 2, 1, 2], 2), true);
+        assert_eq!(contains_duplicated_digits_sequence2(&vec![1, 1], 2), true);
         Ok(())
     }
 
@@ -140,7 +172,7 @@ mod tests {
     #[test]
     fn test_part2() -> Result<()> {
         let r = part2(TEST_INPUT)?;
-        assert_eq!(r, 0);
+        assert_eq!(r, 4174379265);
         Ok(())
     }
 }
