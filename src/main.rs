@@ -24,6 +24,8 @@ fn main() -> Result<()> {
     match args.day {
         1 => days::day01::run(include_str!("days/day01.txt"), args.part)
             .context("Failed to run day 1")?,
+        2 => days::day02::run(include_str!("days/day02.txt"), args.part)
+            .context("Failed to run day 2")?,
         _ => anyhow::bail!("Day {} not implemented or invalid", args.day),
     }
 
