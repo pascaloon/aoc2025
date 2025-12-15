@@ -11,54 +11,52 @@ pub fn run(input: &str, part: u8) -> Result<()> {
 }
 
 // failed tries: 16888
-fn part1(input: &str) -> Result<i32> {
+fn part1(input: &str) -> Result<u64> {
     let banks = parse_input(input)?;
-    let r = banks.iter().map(get_biggest_jolt).sum();
+    let r = banks.iter().map(|bank| get_biggest_jolt(bank, 2)).sum();
     Ok(r)
 }
 
-fn part2(input: &str) -> Result<i32> {
-    let _banks = parse_input(input)?;
-    Ok(0)
+// failed tries: 3951327757
+fn part2(input: &str) -> Result<u64> {
+    let banks = parse_input(input)?;
+    let r = banks.iter().map(|bank| get_biggest_jolt(bank, 12)).sum();
+    Ok(r)
 }
 
-// fn get_biggest_jolt(bank: &Vec<i32>) -> i32 {
-//     // find the biggest number, then the second biggest number that comes after it.
-//     let (idx, biggest) = bank
-//         .iter()
-//         .enumerate()
-//         .filter(|(n, _)| *n < bank.len() - 1)
-//         .max_by_key(|(_, x)| *x)
-//         .unwrap();
-//     let (_, biggest_that_comes_after) = bank
-//         .iter()
-//         .enumerate()
-//         .filter(|(i, _)| *i > idx)
-//         .max_by_key(|(_, x)| *x)
-//         .unwrap();
-//     (biggest * 10) + biggest_that_comes_after
-// }
-
-fn get_biggest_jolt(bank: &Vec<i32>) -> i32 {
-    let mut first = 0;
-    let mut second = 0;
+fn get_biggest_jolt(bank: &Vec<u64>, count: usize) -> u64 {
+    let mut numbers = vec![0; count];
     for (i, v) in bank.iter().enumerate() {
-        if *v > first && i < bank.len() - 1 {
-            first = *v;
-            second = 0;
-        } else if *v > second {
-            second = *v;
+        let remaining_batteries = bank.len() - i;
+        for (j, n) in numbers.iter_mut().enumerate() {
+            if *v > *n && remaining_batteries >= count - j {
+                *n = *v;
+                reset_to_zero(&mut numbers, j + 1);
+                break;
+            }
         }
     }
-    (first * 10) + second
+
+    let mut r = 0;
+    for n in numbers.iter() {
+        r = r * 10 + n;
+    }
+    // println!("{}", r);
+    r
 }
 
-fn parse_input(input: &str) -> Result<Vec<Vec<i32>>> {
+fn reset_to_zero(numbers: &mut Vec<u64>, index: usize) {
+    for i in index..numbers.len() {
+        numbers[i] = 0;
+    }
+}
+
+fn parse_input(input: &str) -> Result<Vec<Vec<u64>>> {
     let mut result = Vec::new();
     for line in input.lines() {
         result.push(
             line.chars()
-                .map(|c| c.to_digit(10).unwrap() as i32)
+                .map(|c| c.to_digit(10).unwrap() as u64)
                 .collect(),
         );
     }
