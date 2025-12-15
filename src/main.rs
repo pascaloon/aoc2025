@@ -1,4 +1,5 @@
 mod days;
+pub mod utils;
 
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -28,6 +29,8 @@ fn main() -> Result<()> {
             .context("Failed to run day 2")?,
         3 => days::day03::run(include_str!("days/day03.txt"), args.part)
             .context("Failed to run day 3")?,
+        4 => days::day04::run(include_str!("days/day04.txt"), args.part)
+            .context("Failed to run day 4")?,
         _ => anyhow::bail!("Day {} not implemented or invalid", args.day),
     }
 
