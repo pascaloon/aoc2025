@@ -1,0 +1,31 @@
+mod days;
+
+use anyhow::{Context, Result};
+use clap::Parser;
+
+#[derive(Parser)]
+#[command(name = "aoc2025")]
+#[command(about = "Advent of Code 2025 Runner", long_about = None)]
+struct Args {
+    /// Day to run (1-25)
+    #[arg(short, long)]
+    day: u8,
+
+    /// Part to run (1 or 2)
+    #[arg(short, long, default_value_t = 1)]
+    part: u8,
+}
+
+fn main() -> Result<()> {
+    let args = Args::parse();
+
+    println!("Running Day {} Part {}", args.day, args.part);
+
+    match args.day {
+        1 => days::day01::run(include_str!("days/day01.txt"), args.part)
+            .context("Failed to run day 1")?,
+        _ => anyhow::bail!("Day {} not implemented or invalid", args.day),
+    }
+
+    Ok(())
+}
