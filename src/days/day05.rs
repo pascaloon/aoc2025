@@ -45,12 +45,12 @@ fn part2(input: &str) -> Result<u64> {
         // |-----------------------------------------|
 
         let mut new_start = start;
-        if let Some((s, e)) = parts.iter().find(|(s, e)| *s <= start && *e >= start) {
+        if let Some((s, _)) = parts.iter().find(|(s, e)| *s <= start && *e >= start) {
             new_start = *s;
         }
 
         let mut new_end = end;
-        if let Some((s, e)) = parts.iter().find(|(s, e)| *s <= end && *e >= end) {
+        if let Some((_, e)) = parts.iter().find(|(s, e)| *s <= end && *e >= end) {
             new_end = *e;
         }
 
