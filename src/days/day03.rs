@@ -82,7 +82,7 @@ mod tests {
     #[test]
     fn test_part2() -> Result<()> {
         let r = part2(TEST_INPUT)?;
-        assert_eq!(r, 0);
+        assert_eq!(r, 3121910778619);
         Ok(())
     }
 }
