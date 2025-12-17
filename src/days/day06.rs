@@ -37,8 +37,30 @@ fn part1(input: &str) -> Result<u64> {
     Ok(grand_total)
 }
 
-fn part2(_input: &str) -> Result<u64> {
-    Ok(0)
+fn part2(input: &str) -> Result<u64> {
+    let (nums, ops) = parse_input_v2(input)?;
+
+    let mut grand_total = 0;
+    for i in 0..ops.len() {
+        match ops[i] {
+            Op::Add => {
+                let mut local_total = 0;
+                for j in 0..nums[i].len() {
+                    local_total += nums[i][j];
+                }
+                grand_total += local_total;
+            }
+            Op::Mul => {
+                let mut local_total = 1;
+                for j in 0..nums[i].len() {
+                    local_total *= nums[i][j];
+                }
+                grand_total += local_total;
+            }
+        }
+    }
+
+    Ok(grand_total)
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -76,6 +98,67 @@ fn parse_input(input: &str) -> Result<(Vec<Vec<u64>>, Vec<Op>)> {
     Ok((numbers, ops))
 }
 
+fn parse_input_v2(input: &str) -> Result<(Vec<Vec<u64>>, Vec<Op>)> {
+    let mut lines: Vec<&str> = input.lines().filter(|l| !l.trim().is_empty()).collect();
+    if lines.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+
+    // Last line is ops
+    let op_line = lines.pop().expect("Ops line missing");
+    let ops: Vec<Op> = op_line
+        .split_whitespace()
+        .rev()
+        .map(|token| match token {
+            "*" => Ok(Op::Mul),
+            "+" => Ok(Op::Add),
+            _ => anyhow::bail!("Unknown op token: {}", token),
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+    let numbers_lines = lines;
+    if numbers_lines.is_empty() {
+        return Ok((Vec::new(), ops));
+    }
+
+    let max_len = numbers_lines.iter().map(|l| l.len()).max().unwrap_or(0);
+
+    // Pad lines for easier indexing
+    let padded_lines: Vec<Vec<char>> = numbers_lines
+        .iter()
+        .map(|l| format!("{:<width$}", l, width = max_len).chars().collect())
+        .collect();
+
+    let mut groups: Vec<Vec<u64>> = Vec::new();
+    let mut current_group: Vec<u64> = Vec::new();
+
+    for col in (0..max_len).rev() {
+        let is_empty_col = padded_lines.iter().all(|line| line[col] == ' ');
+
+        if is_empty_col {
+            if !current_group.is_empty() {
+                groups.push(current_group);
+                current_group = Vec::new();
+            }
+        } else {
+            let mut num_str = String::new();
+            for line in &padded_lines {
+                if line[col].is_ascii_digit() {
+                    num_str.push(line[col]);
+                }
+            }
+            if !num_str.is_empty() {
+                current_group.push(num_str.parse()?);
+            }
+        }
+    }
+    if !current_group.is_empty() {
+        groups.push(current_group);
+    }
+
+    Ok((groups, ops))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,6 +181,31 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_v2() -> Result<()> {
+        let (nums, ops) = parse_input_v2(TEST_INPUT)?;
+
+        assert_eq!(nums.len(), 4);
+
+        assert_eq!(nums[0].len(), 3);
+        assert_eq!(nums[1].len(), 3);
+        assert_eq!(nums[2].len(), 3);
+        assert_eq!(nums[3].len(), 3);
+
+        assert_eq!(nums[0], vec![4, 431, 623]);
+        assert_eq!(nums[1], vec![175, 581, 32]);
+        assert_eq!(nums[2], vec![8, 248, 369]);
+        assert_eq!(nums[3], vec![356, 24, 1]);
+
+        assert_eq!(ops.len(), 4);
+        assert_eq!(ops[0], Op::Add);
+        assert_eq!(ops[1], Op::Mul);
+        assert_eq!(ops[2], Op::Add);
+        assert_eq!(ops[3], Op::Mul);
+
+        Ok(())
+    }
+
+    #[test]
     fn test_part1() -> Result<()> {
         let r = part1(TEST_INPUT)?;
         assert_eq!(r, 4277556);
@@ -107,7 +215,7 @@ mod tests {
     #[test]
     fn test_part2() -> Result<()> {
         let r = part2(TEST_INPUT)?;
-        assert_eq!(r, 0);
+        assert_eq!(r, 3263827);
         Ok(())
     }
 }
