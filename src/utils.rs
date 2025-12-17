@@ -1,9 +1,29 @@
+pub trait Map {
+    fn get(&self, x: i32, y: i32) -> Option<char>;
+    fn width(&self) -> usize;
+    fn height(&self) -> usize;
+}
+
 #[derive(Debug, Clone)]
 pub struct CharMap<'a> {
     data: &'a str,
     pub width: usize,
     pub height: usize,
     stride: usize,
+}
+
+impl<'a> Map for CharMap<'a> {
+    fn get(&self, x: i32, y: i32) -> Option<char> {
+        self.get(x, y)
+    }
+
+    fn width(&self) -> usize {
+        self.width
+    }
+
+    fn height(&self) -> usize {
+        self.height
+    }
 }
 
 impl<'a> CharMap<'a> {
@@ -40,6 +60,79 @@ impl<'a> CharMap<'a> {
         let index = y * self.stride + x;
         self.data[index..].chars().next()
     }
+
+    pub fn to_mutable(&self) -> MutableCharMap {
+        MutableCharMap {
+            data: self.data.as_bytes().to_vec(),
+            width: self.width,
+            height: self.height,
+            stride: self.stride,
+        }
+    }
+}
+
+pub struct MutableCharMap {
+    data: Vec<u8>,
+    pub width: usize,
+    pub height: usize,
+    stride: usize,
+}
+
+impl Map for MutableCharMap {
+    fn get(&self, x: i32, y: i32) -> Option<char> {
+        self.get(x, y)
+    }
+
+    fn width(&self) -> usize {
+        self.width
+    }
+
+    fn height(&self) -> usize {
+        self.height
+    }
+}
+
+impl MutableCharMap {
+    pub fn get(&self, x: i32, y: i32) -> Option<char> {
+        if x < 0 || y < 0 {
+            return None;
+        }
+        let x = x as usize;
+        let y = y as usize;
+
+        if x >= self.width || y >= self.height {
+            return None;
+        }
+
+        let index = y * self.stride + x;
+        Some(self.data[index] as char)
+    }
+
+    pub fn set(&mut self, x: i32, y: i32, c: char) {
+        if x < 0 || y < 0 {
+            return;
+        }
+        let x = x as usize;
+        let y = y as usize;
+
+        if x >= self.width || y >= self.height {
+            return;
+        }
+
+        let index = y * self.stride + x;
+        self.data[index] = c as u8;
+    }
+
+    pub fn find(&self, target: char) -> Option<(i32, i32)> {
+        for y in 0..self.height {
+            for x in 0..self.width {
+                if self.get(x as i32, y as i32) == Some(target) {
+                    return Some((x as i32, y as i32));
+                }
+            }
+        }
+        None
+    }
 }
 
 #[cfg(test)]
@@ -71,5 +164,33 @@ mod tests {
         assert_eq!(map.height, 2);
         assert_eq!(map.get(0, 0), Some('a'));
         assert_eq!(map.get(0, 1), Some('d'));
+    }
+
+    #[test]
+    fn test_mutable_map() {
+        let input = "abc\ndef";
+        let map = CharMap::new(input);
+        let mut mut_map = map.to_mutable();
+
+        assert_eq!(mut_map.get(0, 0), Some('a'));
+        mut_map.set(0, 0, 'z');
+        assert_eq!(mut_map.get(0, 0), Some('z'));
+
+        // Original shouldn't change
+        assert_eq!(map.get(0, 0), Some('a'));
+    }
+
+    #[test]
+    fn test_trait_usage() {
+        fn get_corner(map: &impl Map) -> Option<char> {
+            map.get(0, 0)
+        }
+
+        let input = "abc";
+        let map = CharMap::new(input);
+        assert_eq!(get_corner(&map), Some('a'));
+
+        let mut_map = map.to_mutable();
+        assert_eq!(get_corner(&mut_map), Some('a'));
     }
 }

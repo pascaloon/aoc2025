@@ -10,7 +10,7 @@ pub fn run(input: &str, part: u8) -> Result<()> {
     Ok(())
 }
 
-use crate::utils::CharMap;
+use crate::utils::{CharMap, Map};
 
 fn part1(input: &str) -> Result<u64> {
     let map = CharMap::new(input);
@@ -28,7 +28,7 @@ fn part1(input: &str) -> Result<u64> {
     Ok(accessible_rolls)
 }
 
-fn count_surrounding_rolls(map: &CharMap, x: i32, y: i32) -> Result<u64> {
+fn count_surrounding_rolls(map: &impl Map, x: i32, y: i32) -> Result<u64> {
     let mut count = 0;
     for i in -1..=1 {
         for j in -1..=1 {
@@ -44,8 +44,28 @@ fn count_surrounding_rolls(map: &CharMap, x: i32, y: i32) -> Result<u64> {
 }
 
 fn part2(input: &str) -> Result<u64> {
-    let _map = CharMap::new(input);
-    Ok(0)
+    let mut map = CharMap::new(input).to_mutable();
+    let mut removed_rolls = 0;
+    loop {
+        let mut removed_roll = false;
+        for y in 0..map.height {
+            for x in 0..map.width {
+                if let Some('@') = map.get(x as i32, y as i32) {
+                    let surrounding_rolls = count_surrounding_rolls(&map, x as i32, y as i32)?;
+                    if surrounding_rolls < 4 {
+                        removed_rolls += 1;
+                        map.set(x as i32, y as i32, '.');
+                        removed_roll = true;
+                    }
+                }
+            }
+        }
+        if !removed_roll {
+            break;
+        }
+    }
+    
+    Ok(removed_rolls)
 }
 
 #[cfg(test)]
@@ -74,7 +94,7 @@ mod tests {
     #[test]
     fn test_part2() -> Result<()> {
         let r = part2(TEST_INPUT)?;
-        assert_eq!(r, 0);
+        assert_eq!(r, 43);
         Ok(())
     }
 }
