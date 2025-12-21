@@ -15,25 +15,11 @@ pub fn run(input: &str, part: u8) -> Result<()> {
 
 fn part1(input: &str, max_count: usize) -> Result<u64> {
     let points = parse_input(input)?;
-    let mut pairs: HashMap<UnorderedPointPair, i64> = HashMap::new();
-
-    for p1 in points.iter() {
-        for p2 in points.iter() {
-            let pair = UnorderedPointPair::new(*p1, *p2);
-            if p1 != p2 && !pairs.contains_key(&pair) {
-                let distance = compute_distance_squared(p1, p2);
-                pairs.insert(pair, distance);
-            }
-        }
-    }
-    
-    let mut pairs = pairs.iter().collect::<Vec<_>>();
-    pairs.sort_by_key(|(_, distance)| *distance);
-
+    let pairs = get_ordered_distances(points);
 
     let mut circuits: Vec<Vec<Point>>  = Vec::new();
     let mut i = 0;
-    for (pair, distance) in pairs {
+    for (pair, _) in pairs {
         // if circuits.len() >= max_count {
         //     break;
         // }
@@ -71,9 +57,72 @@ fn part1(input: &str, max_count: usize) -> Result<u64> {
     Ok(r)
 }
 
+
 fn part2(input: &str) -> Result<u64> {
-    let _data = parse_input(input)?;
-    Ok(0)
+    let points = parse_input(input)?;
+    let pairs = get_ordered_distances(points);
+
+    let mut circuits: Vec<Vec<Point>>  = Vec::new();
+    let mut last_connected_pair = None;
+
+    for (pair, _) in pairs {
+        // if circuits.len() >= max_count {
+        //     break;
+        // }
+        // if i >= max_count {
+        //     break;
+        // }
+        
+        let circuit_a = circuits.iter().enumerate().find(|(_, circuit)| circuit.contains(&pair.0)).map(|(i, _)| i);
+        let circuit_b = circuits.iter().enumerate().find(|(_, circuit)| circuit.contains(&pair.1)).map(|(i, _)| i);
+
+        
+        match (circuit_a, circuit_b) {
+            (Some(circuit_a), Some(circuit_b)) if circuit_a == circuit_b => {
+                continue;
+            }
+            (Some(circuit_a), Some(circuit_b)) => {
+                let vec_b = circuits[circuit_b].clone();
+                circuits[circuit_a].extend(vec_b);
+                circuits.remove(circuit_b);
+                last_connected_pair = Some((pair.0, pair.1));
+            }
+            (Some(circuit_a), None) => {
+                circuits[circuit_a].push(pair.1);
+                last_connected_pair = Some((pair.0, pair.1));
+            }
+            (None, Some(circuit_b)) => {
+                circuits[circuit_b].push(pair.0);
+                last_connected_pair = Some((pair.0, pair.1));
+            }
+            (None, None) => {
+                circuits.push(vec![pair.0, pair.1]);
+            }
+        }
+
+    }
+    let (p1, p2) = last_connected_pair.unwrap();
+    let r = p1.x * p2.x;
+    Ok(r as u64)
+}
+
+
+
+fn get_ordered_distances(points: Vec<Point>) -> Vec<(UnorderedPointPair, i64)> {
+    let mut pairs: HashMap<UnorderedPointPair, i64> = HashMap::new();
+    for p1 in points.iter() {
+        for p2 in points.iter() {
+            let pair = UnorderedPointPair::new(*p1, *p2);
+            if p1 != p2 && !pairs.contains_key(&pair) {
+                let distance = compute_distance_squared(p1, p2);
+                pairs.insert(pair, distance);
+            }
+        }
+    }
+
+    let mut pairs = pairs.into_iter().collect::<Vec<_>>();
+    pairs.sort_by_key(|(_, distance)| *distance);
+    pairs
 }
 
 fn compute_distance_squared(p1: &Point, p2: &Point) -> i64 {
@@ -151,7 +200,7 @@ mod tests {
     #[test]
     fn test_part2() -> Result<()> {
         let r = part2(TEST_INPUT)?;
-        assert_eq!(r, 0);
+        assert_eq!(r, 25272);
         Ok(())
     }
 }
