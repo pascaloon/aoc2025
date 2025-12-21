@@ -61,6 +61,17 @@ impl<'a> CharMap<'a> {
         self.data[index..].chars().next()
     }
 
+    pub fn find(&self, target: char) -> Option<(i32, i32)> {
+        for y in 0..self.height {
+            for x in 0..self.width {
+                if self.get(x as i32, y as i32) == Some(target) {
+                    return Some((x as i32, y as i32));
+                }
+            }
+        }
+        None
+    }
+
     pub fn to_mutable(&self) -> MutableCharMap {
         MutableCharMap {
             data: self.data.as_bytes().to_vec(),
