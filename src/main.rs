@@ -39,6 +39,8 @@ fn main() -> Result<()> {
             .context("Failed to run day 7")?,
         8 => days::day08::run(include_str!("days/day08.txt"), args.part)
             .context("Failed to run day 8")?,
+        9 => days::day09::run(include_str!("days/day09.txt"), args.part)
+            .context("Failed to run day 9")?,
         _ => anyhow::bail!("Day {} not implemented or invalid", args.day),
     }
 
