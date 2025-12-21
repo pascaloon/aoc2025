@@ -40,7 +40,7 @@ fn part1(_input: &str) -> Result<u64> {
 
 // 3186 too low
 // 752927414 too low
-// 10029501563574
+// 10029501563574 is too low
 fn part2(_input: &str) -> Result<u64> {
     let map = CharMap::new(_input);
     let mut cache = HashMap::new();
@@ -55,16 +55,19 @@ fn part2(_input: &str) -> Result<u64> {
 fn count_splits(x: i32, y: i32, map: &CharMap, cache: &mut HashMap<(i32, i32), u64>) -> u64 {
     if y == (map.height as i32 - 1) {
         return 1;
-    }else if cache.contains_key(&(x, y)) {
-        return *cache.get(&(x, y)).unwrap();
-    }else if map.get(x, y) == Some('^') {
-        let count = count_splits(x - 1, y + 1, map, cache) + count_splits(x + 1, y + 1, map, cache);
-        cache.insert((x, y), count);
+    } else if let Some(&count) = cache.get(&(x, y)) {
         return count;
-    }else if map.get(x, y) == Some('.') {
-        return count_splits(x, y + 1, map, cache);
     }
-    panic!("Invalid character: {}", map.get(x, y).unwrap());
+
+    let below = map.get(x, y + 1);
+    let count = match below {
+        Some('.') => count_splits(x, y + 1, map, cache),
+        Some('^') => count_splits(x - 1, y + 1, map, cache) + count_splits(x + 1, y + 1, map, cache),
+        other => panic!("Invalid character below at ({}, {}): {:?}", x, y + 1, other),
+    };
+
+    cache.insert((x, y), count);
+    count
 }
 
 
