@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 pub trait Map {
     fn get(&self, x: i32, y: i32) -> Option<char>;
     fn width(&self) -> usize;
@@ -143,6 +145,61 @@ impl MutableCharMap {
             }
         }
         None
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct VirtualMap<T> {
+    data: HashMap<(i64, i64), T>,
+    default: T,
+    dimensions: Option<(i64, i64)>,
+}
+
+impl<T> VirtualMap<T> {
+    pub fn new(default: T, dimensions: Option<(i64, i64)>) -> Self {
+        Self {
+            data: HashMap::new(),
+            default,
+            dimensions,
+        }
+    }
+
+    pub fn get(&self, x: i64, y: i64) -> Option<&T> {
+        // If dimensions are set, check bounds
+        if let Some((width, height)) = self.dimensions {
+            if x < 0 || y < 0 || x >= width || y >= height {
+                return None;
+            }
+        }
+
+        // Return the stored value or the default
+        Some(self.data.get(&(x, y)).unwrap_or(&self.default))
+    }
+
+    pub fn set(&mut self, x: i64, y: i64, value: T) {
+        self.data.insert((x, y), value);
+    }
+}
+
+impl<T: std::fmt::Display> VirtualMap<T> {
+    pub fn print(&self) {
+        if self.data.is_empty() {
+            println!("(empty map)");
+            return;
+        }
+
+        let min_x = self.data.keys().map(|(x, _)| *x).min().unwrap();
+        let max_x = self.data.keys().map(|(x, _)| *x).max().unwrap();
+        let min_y = self.data.keys().map(|(_, y)| *y).min().unwrap();
+        let max_y = self.data.keys().map(|(_, y)| *y).max().unwrap();
+
+        for y in min_y..=max_y {
+            for x in min_x..=max_x {
+                let cell = self.data.get(&(x, y)).unwrap_or(&self.default);
+                print!("{}", cell);
+            }
+            println!();
+        }
     }
 }
 
