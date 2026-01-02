@@ -103,81 +103,171 @@ fn part2(input: &str) -> Result<i64> {
 
 fn compute_least_amount_of_button_presses_for_jolts(machine: &Machine) -> u64 {
     let num_jolts = machine.num_jolts;
-    let start_state: u128 = 0;
-    let target_state = machine.jolts;
+    let num_buttons = machine.buttons.len();
     
-    // Check if start is already the goal
-    if start_state == target_state {
-        return 0;
-    }
+    // Convert targets to array for easier manipulation
+    let mut remaining: Vec<i32> = (0..num_jolts)
+        .map(|i| get_jolt(machine.jolts, i))
+        .collect();
     
-    // For admissible heuristic: max indices any button can affect
-    let max_indices_per_button = machine.buttons.iter()
-        .map(|b| b.0.count_ones())
-        .max()
-        .unwrap_or(1) as i32;
+    // Track which buttons are still available (not yet determined)
+    let mut button_available: Vec<bool> = vec![true; num_buttons];
+    let mut button_presses: Vec<i32> = vec![0; num_buttons];
     
-    // Priority queue: (priority, state, cost) with Reverse for min-heap
-    let mut queue: BinaryHeap<Reverse<(i64, u128, u64)>> = BinaryHeap::new();
-    let mut visited: HashSet<u128> = HashSet::new();
+    // Precompute which positions each button affects
+    let button_positions: Vec<Vec<usize>> = machine.buttons.iter()
+        .map(|btn| {
+            (0..num_jolts)
+                .filter(|&i| (btn.0 >> i) & 1 == 1)
+                .collect()
+        })
+        .collect();
     
-    visited.insert(start_state);
+    // Constraint propagation: if a position can only be covered by one button,
+    // that button's press count is determined
+    let mut changed = true;
+    let mut total_cost = 0u64;
     
-    // Helper to apply a button: increment counters at button's indices
-    let apply_button = |state: u128, btn: &Button| -> u128 {
-        let mut new_state = state;
-        for i in 0..num_jolts {
-            if (btn.0 >> i) & 1 == 1 {
-                let shift = i as u32 * BITS_PER_JOLT;
-                let current = (new_state >> shift) & JOLT_MASK;
-                new_state = (new_state & !(JOLT_MASK << shift)) | ((current + 1) << shift);
+    while changed {
+        changed = false;
+        
+        for pos in 0..num_jolts {
+            if remaining[pos] <= 0 {
+                continue;
             }
-        }
-        new_state
-    };
-    
-    // Helper to compute heuristic: ceil(remaining_increments / max_indices_per_button)
-    let heuristic = |state: u128| -> i64 {
-        let mut remaining: i32 = 0;
-        for i in 0..num_jolts {
-            remaining += get_jolt(target_state, i) - get_jolt(state, i);
-        }
-        ((remaining + max_indices_per_button - 1) / max_indices_per_button) as i64
-    };
-    
-    // Initialize queue with first button presses
-    for btn in machine.buttons.iter() {
-        let new_state = apply_button(start_state, btn);
-        let cost = 1u64;
-        let priority = cost as i64 + heuristic(new_state);
-        queue.push(Reverse((priority, new_state, cost)));
-    }
-
-    while let Some(Reverse((_, current_state, cost))) = queue.pop() {
-        if !visited.insert(current_state) {
-            continue; // Already visited
-        }
-        
-        if current_state == target_state {
-            return cost;
-        }
-        
-        //println!("[{}] Current state: {:?}", cost, current_state);
-
-        for btn in machine.buttons.iter() {
-            let new_state = apply_button(current_state, btn);
             
-            // Prune: skip if any counter exceeds target (can't decrease)
-            let valid = (0..num_jolts).all(|i| get_jolt(new_state, i) <= get_jolt(target_state, i));
+            // Find available buttons that can affect this position
+            let covering_buttons: Vec<usize> = (0..num_buttons)
+                .filter(|&b| button_available[b] && button_positions[b].contains(&pos))
+                .collect();
             
-            if valid && !visited.contains(&new_state) {
-                let new_cost = cost + 1;
-                let priority = new_cost as i64 + heuristic(new_state);
-                queue.push(Reverse((priority, new_state, new_cost)));
+            if covering_buttons.is_empty() && remaining[pos] > 0 {
+                unreachable!("Position {} needs {} but no button can cover it", pos, remaining[pos]);
+            }
+            
+            if covering_buttons.len() == 1 {
+                // Only one button can cover this position - it's forced
+                let btn = covering_buttons[0];
+                let presses = remaining[pos];
+                
+                // Check this doesn't exceed any other position this button affects
+                let max_allowed = button_positions[btn].iter()
+                    .map(|&p| remaining[p])
+                    .min()
+                    .unwrap();
+                
+                if presses > max_allowed {
+                    unreachable!("Forced button {} needs {} presses but position limits to {}", 
+                                 btn, presses, max_allowed);
+                }
+                
+                // Apply this button
+                button_presses[btn] = presses;
+                button_available[btn] = false;
+                total_cost += presses as u64;
+                
+                for &p in &button_positions[btn] {
+                    remaining[p] -= presses;
+                }
+                
+                changed = true;
             }
         }
     }
-    unreachable!("No solution found")
+    
+    // Check if already solved
+    if remaining.iter().all(|&r| r == 0) {
+        return total_cost;
+    }
+    
+    // Collect remaining buttons and sort by coverage (most positions first)
+    let mut active_buttons: Vec<usize> = (0..num_buttons)
+        .filter(|&b| button_available[b])
+        .collect();
+    active_buttons.sort_by_key(|&b| std::cmp::Reverse(button_positions[b].len()));
+    
+    // Build position -> active button index mapping
+    let active_button_positions: Vec<Vec<usize>> = active_buttons.iter()
+        .map(|&b| button_positions[b].clone())
+        .collect();
+    
+    let mut pos_to_active_buttons: Vec<Vec<usize>> = vec![vec![]; num_jolts];
+    for (idx, positions) in active_button_positions.iter().enumerate() {
+        for &pos in positions {
+            pos_to_active_buttons[pos].push(idx);
+        }
+    }
+    
+    // Backtracking search over remaining button press counts
+    fn search(
+        button_idx: usize,
+        button_positions: &[Vec<usize>],
+        pos_to_buttons: &[Vec<usize>],
+        remaining: &mut [i32],
+        current_cost: u64,
+        best_cost: &mut u64,
+    ) {
+        if current_cost >= *best_cost {
+            return;
+        }
+        
+        // Lower bound check
+        let mut max_remaining = 0;
+        for (pos, &r) in remaining.iter().enumerate() {
+            if r <= 0 { continue; }
+            let can_cover = pos_to_buttons[pos].iter().any(|&bi| bi >= button_idx);
+            if !can_cover {
+                return; // Can't reach solution
+            }
+            max_remaining = max_remaining.max(r);
+        }
+        
+        if current_cost + max_remaining as u64 >= *best_cost {
+            return;
+        }
+        
+        if button_idx == button_positions.len() {
+            if remaining.iter().all(|&r| r == 0) {
+                *best_cost = current_cost;
+            }
+            return;
+        }
+        
+        let positions = &button_positions[button_idx];
+        let max_presses = if positions.is_empty() {
+            0
+        } else {
+            positions.iter().map(|&i| remaining[i]).min().unwrap().max(0)
+        };
+        
+        // Try higher press counts first
+        for presses in (0..=max_presses).rev() {
+            for &i in positions {
+                remaining[i] -= presses;
+            }
+            
+            search(
+                button_idx + 1,
+                button_positions,
+                pos_to_buttons,
+                remaining,
+                current_cost + presses as u64,
+                best_cost,
+            );
+            
+            for &i in positions {
+                remaining[i] += presses;
+            }
+        }
+    }
+    
+    let mut best_cost = u64::MAX;
+    search(0, &active_button_positions, &pos_to_active_buttons, &mut remaining, 0, &mut best_cost);
+    
+    if best_cost == u64::MAX {
+        unreachable!("No solution found");
+    }
+    total_cost + best_cost
 }
 
 const BITS_PER_JOLT: u32 = 10;
@@ -383,4 +473,5 @@ mod tests {
         Ok(())
     }
 }
+
 
