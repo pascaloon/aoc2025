@@ -83,6 +83,13 @@ fn compute_least_amount_of_button_presses(machine: &Machine) -> u64 {
 
 fn part2(input: &str) -> Result<i64> {
     let machines = parse(input)?;
+
+    let max_jolts_count = machines.iter().map(|m| m.num_jolts).max().unwrap();
+    let max_jolt_val = machines.iter()
+        .map(|m| (0..m.num_jolts).map(|i| get_jolt(m.jolts, i)).max().unwrap())
+        .max().unwrap();
+    println!("max_jolts_count: {}, max_jolt_val: {}", max_jolts_count, max_jolt_val);
+    
     let mut total_least_amount_of_button_presses: u64 = 0;
     let mut i = 0;
     for machine in machines.iter() {
@@ -95,12 +102,12 @@ fn part2(input: &str) -> Result<i64> {
 }
 
 fn compute_least_amount_of_button_presses_for_jolts(machine: &Machine) -> u64 {
-    let num_jolts = machine.jolts.len();
-    let start_state: Vec<i32> = vec![0; num_jolts];
-    let target_state = &machine.jolts;
+    let num_jolts = machine.num_jolts;
+    let start_state: u128 = 0;
+    let target_state = machine.jolts;
     
     // Check if start is already the goal
-    if start_state == *target_state {
+    if start_state == target_state {
         return 0;
     }
     
@@ -111,64 +118,83 @@ fn compute_least_amount_of_button_presses_for_jolts(machine: &Machine) -> u64 {
         .unwrap_or(1) as i32;
     
     // Priority queue: (priority, state, cost) with Reverse for min-heap
-    let mut queue: BinaryHeap<Reverse<(i64, Vec<i32>, u64)>> = BinaryHeap::new();
-    let mut visited: HashSet<Vec<i32>> = HashSet::new();
+    let mut queue: BinaryHeap<Reverse<(i64, u128, u64)>> = BinaryHeap::new();
+    let mut visited: HashSet<u128> = HashSet::new();
     
-    visited.insert(start_state.clone());
+    visited.insert(start_state);
     
     // Helper to apply a button: increment counters at button's indices
-    let apply_button = |state: &Vec<i32>, btn: &Button| -> Vec<i32> {
-        let mut new_state = state.clone();
+    let apply_button = |state: u128, btn: &Button| -> u128 {
+        let mut new_state = state;
         for i in 0..num_jolts {
             if (btn.0 >> i) & 1 == 1 {
-                new_state[i] += 1;
+                let shift = i as u32 * BITS_PER_JOLT;
+                let current = (new_state >> shift) & JOLT_MASK;
+                new_state = (new_state & !(JOLT_MASK << shift)) | ((current + 1) << shift);
             }
         }
         new_state
     };
     
     // Helper to compute heuristic: ceil(remaining_increments / max_indices_per_button)
-    let heuristic = |state: &Vec<i32>| -> i64 {
-        let remaining: i32 = target_state.iter().zip(state.iter())
-            .map(|(t, c)| t - c)
-            .sum();
+    let heuristic = |state: u128| -> i64 {
+        let mut remaining: i32 = 0;
+        for i in 0..num_jolts {
+            remaining += get_jolt(target_state, i) - get_jolt(state, i);
+        }
         ((remaining + max_indices_per_button - 1) / max_indices_per_button) as i64
     };
     
     // Initialize queue with first button presses
     for btn in machine.buttons.iter() {
-        let new_state = apply_button(&start_state, btn);
+        let new_state = apply_button(start_state, btn);
         let cost = 1u64;
-        let priority = cost as i64 + heuristic(&new_state);
+        let priority = cost as i64 + heuristic(new_state);
         queue.push(Reverse((priority, new_state, cost)));
     }
 
     while let Some(Reverse((_, current_state, cost))) = queue.pop() {
-        if !visited.insert(current_state.clone()) {
+        if !visited.insert(current_state) {
             continue; // Already visited
         }
         
-        if current_state.eq(target_state) {
+        if current_state == target_state {
             return cost;
         }
         
         //println!("[{}] Current state: {:?}", cost, current_state);
 
         for btn in machine.buttons.iter() {
-            let new_state = apply_button(&current_state, btn);
+            let new_state = apply_button(current_state, btn);
             
             // Prune: skip if any counter exceeds target (can't decrease)
-            let valid = new_state.iter().zip(target_state.iter())
-                .all(|(c, t)| c <= t);
+            let valid = (0..num_jolts).all(|i| get_jolt(new_state, i) <= get_jolt(target_state, i));
             
             if valid && !visited.contains(&new_state) {
                 let new_cost = cost + 1;
-                let priority = new_cost as i64 + heuristic(&new_state);
+                let priority = new_cost as i64 + heuristic(new_state);
                 queue.push(Reverse((priority, new_state, new_cost)));
             }
         }
     }
     unreachable!("No solution found")
+}
+
+const BITS_PER_JOLT: u32 = 10;
+const JOLT_MASK: u128 = (1 << BITS_PER_JOLT) - 1; // 0x3FF
+
+#[inline]
+fn get_jolt(packed: u128, index: usize) -> i32 {
+    ((packed >> (index as u32 * BITS_PER_JOLT)) & JOLT_MASK) as i32
+}
+
+#[inline]
+fn pack_jolts(jolts: &[i32]) -> u128 {
+    let mut packed = 0u128;
+    for (i, &jolt) in jolts.iter().enumerate() {
+        packed |= (jolt as u128 & JOLT_MASK) << (i as u32 * BITS_PER_JOLT);
+    }
+    packed
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -178,7 +204,8 @@ struct Button(u64);
 struct Machine {
     target_lights_state: u64,
     buttons: Vec<Button>,
-    jolts: Vec<i32>,
+    jolts: u128,
+    num_jolts: usize,
 }
 
 
@@ -235,10 +262,12 @@ fn parse_machine(line: &str) -> Result<Machine> {
         }
     }
 
+    let num_jolts = jolts.len();
     Ok(Machine {
         target_lights_state,
         buttons,
-        jolts,
+        jolts: pack_jolts(&jolts),
+        num_jolts,
     })
 }
 
@@ -253,6 +282,33 @@ mod tests {
 [.###.#] (0,1,2,3,4) (0,3,4) (0,1,2,4,5) (1,2) {10,11,11,5,10,5}";
 
     #[test]
+    fn test_pack_jolts_roundtrip() {
+        // Test that pack_jolts and get_jolt are inverses
+        let original = [3, 5, 4, 7];
+        let packed = pack_jolts(&original);
+        for (i, &expected) in original.iter().enumerate() {
+            assert_eq!(get_jolt(packed, i), expected, "Mismatch at index {}", i);
+        }
+
+        // Test with more values (up to 10 jolts, max value 1023)
+        let original2 = [0, 1, 512, 1023, 100, 255, 999, 42, 7, 333];
+        let packed2 = pack_jolts(&original2);
+        for (i, &expected) in original2.iter().enumerate() {
+            assert_eq!(get_jolt(packed2, i), expected, "Mismatch at index {}", i);
+        }
+
+        // Test edge case: empty
+        let empty: [i32; 0] = [];
+        let packed_empty = pack_jolts(&empty);
+        assert_eq!(packed_empty, 0);
+
+        // Test single value
+        let single = [42];
+        let packed_single = pack_jolts(&single);
+        assert_eq!(get_jolt(packed_single, 0), 42);
+    }
+
+    #[test]
     fn test_parse_machine1() -> Result<()> {
         let machine = parse_machine("[.##.] (3) (1,3) (2) (2,3) (0,2) (0,1) {3,5,4,7}")?;
         // [.##.] -> bits 1 and 2 set -> 0b0110 = 6
@@ -264,7 +320,8 @@ mod tests {
         assert_eq!(machine.buttons[3].0, (1 << 2) | (1 << 3)); // (2,3) -> bits 2,3
         assert_eq!(machine.buttons[4].0, (1 << 0) | (1 << 2)); // (0,2) -> bits 0,2
         assert_eq!(machine.buttons[5].0, (1 << 0) | (1 << 1)); // (0,1) -> bits 0,1
-        assert_eq!(machine.jolts, vec![3, 5, 4, 7]);
+        assert_eq!(machine.num_jolts, 4);
+        assert_eq!(machine.jolts, pack_jolts(&[3, 5, 4, 7]));
         Ok(())
     }
 
