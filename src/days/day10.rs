@@ -81,8 +81,94 @@ fn compute_least_amount_of_button_presses(machine: &Machine) -> u64 {
 }
 
 
-fn part2(_input: &str) -> Result<i64> {
-    Ok(0)
+fn part2(input: &str) -> Result<i64> {
+    let machines = parse(input)?;
+    let mut total_least_amount_of_button_presses: u64 = 0;
+    let mut i = 0;
+    for machine in machines.iter() {
+        println!("Machine: {}...", i);
+        println!("Machine: {:?}", machine);
+        i += 1;
+        total_least_amount_of_button_presses += compute_least_amount_of_button_presses_for_jolts(machine);
+    }
+    Ok(total_least_amount_of_button_presses as i64)
+}
+
+fn compute_least_amount_of_button_presses_for_jolts(machine: &Machine) -> u64 {
+    let num_jolts = machine.jolts.len();
+    let start_state: Vec<i32> = vec![0; num_jolts];
+    let target_state = &machine.jolts;
+    
+    // Check if start is already the goal
+    if start_state == *target_state {
+        return 0;
+    }
+    
+    // For admissible heuristic: max indices any button can affect
+    let max_indices_per_button = machine.buttons.iter()
+        .map(|b| b.0.count_ones())
+        .max()
+        .unwrap_or(1) as i32;
+    
+    // Priority queue: (priority, state, cost) with Reverse for min-heap
+    let mut queue: BinaryHeap<Reverse<(i64, Vec<i32>, u64)>> = BinaryHeap::new();
+    let mut visited: HashSet<Vec<i32>> = HashSet::new();
+    
+    visited.insert(start_state.clone());
+    
+    // Helper to apply a button: increment counters at button's indices
+    let apply_button = |state: &Vec<i32>, btn: &Button| -> Vec<i32> {
+        let mut new_state = state.clone();
+        for i in 0..num_jolts {
+            if (btn.0 >> i) & 1 == 1 {
+                new_state[i] += 1;
+            }
+        }
+        new_state
+    };
+    
+    // Helper to compute heuristic: ceil(remaining_increments / max_indices_per_button)
+    let heuristic = |state: &Vec<i32>| -> i64 {
+        let remaining: i32 = target_state.iter().zip(state.iter())
+            .map(|(t, c)| t - c)
+            .sum();
+        ((remaining + max_indices_per_button - 1) / max_indices_per_button) as i64
+    };
+    
+    // Initialize queue with first button presses
+    for btn in machine.buttons.iter() {
+        let new_state = apply_button(&start_state, btn);
+        let cost = 1u64;
+        let priority = cost as i64 + heuristic(&new_state);
+        queue.push(Reverse((priority, new_state, cost)));
+    }
+
+    while let Some(Reverse((_, current_state, cost))) = queue.pop() {
+        if !visited.insert(current_state.clone()) {
+            continue; // Already visited
+        }
+        
+        if current_state.eq(target_state) {
+            return cost;
+        }
+        
+        //println!("[{}] Current state: {:?}", cost, current_state);
+
+        for btn in machine.buttons.iter() {
+            let new_state = apply_button(&current_state, btn);
+            
+            // Prune: skip if any counter exceeds target (can't decrease)
+            let valid = new_state.iter().zip(target_state.iter())
+                .all(|(c, t)| c <= t);
+            
+            if valid && !visited.contains(&new_state) {
+                let new_cost = cost + 1;
+                let priority = new_cost as i64 + heuristic(&new_state);
+                queue.push(Reverse((priority, new_state, new_cost)));
+            }
+        }
+    }
+    unreachable!("No solution found")
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -212,9 +298,31 @@ mod tests {
     }
 
     #[test]
+    fn test_part2_machine1() -> Result<()> {
+        let r = part2("[.##.] (3) (1,3) (2) (2,3) (0,2) (0,1) {3,5,4,7}")?;
+        assert_eq!(r, 10);
+        Ok(())
+    }
+
+    #[test]
+    fn test_part2_machine2() -> Result<()> {
+        let r = part2("[...#.] (0,2,3,4) (2,3) (0,4) (0,1,2) (1,2,3,4) {7,5,12,7,2}")?;
+        assert_eq!(r, 12);
+        Ok(())
+    }
+
+    #[test]
+    fn test_part2_machine3() -> Result<()> {
+        let r = part2("[.###.#] (0,1,2,3,4) (0,3,4) (0,1,2,4,5) (1,2) {10,11,11,5,10,5}")?;
+        assert_eq!(r, 11);
+        Ok(())
+    }
+
+
+    #[test]
     fn test_part2() -> Result<()> {
         let r = part2(TEST_INPUT)?;
-        assert_eq!(r, 0);
+        assert_eq!(r, 33);
         Ok(())
     }
 }
