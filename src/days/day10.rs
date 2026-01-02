@@ -1,4 +1,7 @@
-use anyhow::Result;
+#![allow(dead_code)]
+
+
+use anyhow::{Context, Result};
 
 pub fn run(input: &str, part: u8) -> Result<()> {
     let r = match part {
@@ -11,23 +14,177 @@ pub fn run(input: &str, part: u8) -> Result<()> {
 }
 
 fn part1(input: &str) -> Result<i64> {
+    let machines = parse(input)?;
+    let mut total_least_amount_of_button_presses: u64 = 0;
+    let mut i = 1;
+    for machine in machines.iter() {
+        println!("Machine {}:", i);
+        total_least_amount_of_button_presses += compute_least_amount_of_button_presses(machine);
+        i += 1;
+    }
+    Ok(total_least_amount_of_button_presses as i64)
+}
+
+
+
+fn compute_least_amount_of_button_presses(machine: &Machine) -> u64 {
+    let mut queue: Vec<QueueItem> = Vec::new();
+    let current_light_state: u64 = 0;
+    
+    for btn in machine.buttons.iter() {
+        queue.push(QueueItem {
+            light_state: current_light_state ^ btn.0,
+            pressed_buttons_count: 1,
+        });
+    }
+
+    while !queue.is_empty() {
+        let current_item = queue.remove(0);
+        if current_item.light_state == machine.target_lights_state {
+            return current_item.pressed_buttons_count;
+        }
+        for btn in machine.buttons.iter() {
+            queue.push(QueueItem {
+                light_state: current_item.light_state ^ btn.0,
+                pressed_buttons_count: current_item.pressed_buttons_count + 1,
+            });
+        }
+    }
+    unreachable!("No solution found")
+}
+
+
+fn part2(_input: &str) -> Result<i64> {
     Ok(0)
 }
 
-fn part2(input: &str) -> Result<i64> {
-    Ok(0)
+#[derive(Debug, Clone, Copy)]
+struct Button(u64);
+
+#[derive(Debug, Clone)]
+struct Machine {
+    target_lights_state: u64,
+    buttons: Vec<Button>,
+    jolts: Vec<i32>,
 }
+
+struct QueueItem {
+    light_state: u64,
+    pressed_buttons_count: u64,
+}
+
+fn parse(input: &str) -> Result<Vec<Machine>> {
+    input.lines().map(parse_machine).collect()
+}
+
+fn parse_machine(line: &str) -> Result<Machine> {
+    // Parse target_lights_state from [...] as bitmask
+    let lights_start = line.find('[').context("Missing '['")?;
+    let lights_end = line.find(']').context("Missing ']'")?;
+    let lights_str = &line[lights_start + 1..lights_end];
+    let mut target_lights_state: u64 = 0;
+    for (i, c) in lights_str.chars().enumerate() {
+        if c == '#' {
+            target_lights_state |= 1 << i;
+        }
+    }
+
+    // Parse jolts from {...}
+    let jolts_start = line.find('{').context("Missing '{'")?;
+    let jolts_end = line.find('}').context("Missing '}'")?;
+    let jolts_str = &line[jolts_start + 1..jolts_end];
+    let jolts: Vec<i32> = jolts_str
+        .split(',')
+        .map(|s| s.trim().parse::<i32>())
+        .collect::<Result<_, _>>()
+        .context("Failed to parse jolts")?;
+
+    // Parse buttons from (...) - everything between ] and {
+    let buttons_section = &line[lights_end + 1..jolts_start];
+    let mut buttons = Vec::new();
+    let mut in_parens = false;
+    let mut current_button = String::new();
+
+    for c in buttons_section.chars() {
+        match c {
+            '(' => {
+                in_parens = true;
+                current_button.clear();
+            }
+            ')' => {
+                in_parens = false;
+                let mut button_mask: u64 = 0;
+                for s in current_button.split(',') {
+                    let index: usize = s.trim().parse()
+                        .context("Failed to parse button index")?;
+                    button_mask |= 1 << index;
+                }
+                buttons.push(Button(button_mask));
+            }
+            _ if in_parens => current_button.push(c),
+            _ => {}
+        }
+    }
+
+    Ok(Machine {
+        target_lights_state,
+        buttons,
+        jolts,
+    })
+}
+
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const TEST_INPUT: &str = "";
+    const TEST_INPUT: &str = "\
+[.##.] (3) (1,3) (2) (2,3) (0,2) (0,1) {3,5,4,7}
+[...#.] (0,2,3,4) (2,3) (0,4) (0,1,2) (1,2,3,4) {7,5,12,7,2}
+[.###.#] (0,1,2,3,4) (0,3,4) (0,1,2,4,5) (1,2) {10,11,11,5,10,5}";
+
+    #[test]
+    fn test_parse_machine1() -> Result<()> {
+        let machine = parse_machine("[.##.] (3) (1,3) (2) (2,3) (0,2) (0,1) {3,5,4,7}")?;
+        // [.##.] -> bits 1 and 2 set -> 0b0110 = 6
+        assert_eq!(machine.target_lights_state, 0b0110);
+        assert_eq!(machine.buttons.len(), 6);
+        assert_eq!(machine.buttons[0].0, 1 << 3);           // (3) -> bit 3
+        assert_eq!(machine.buttons[1].0, (1 << 1) | (1 << 3)); // (1,3) -> bits 1,3
+        assert_eq!(machine.buttons[2].0, 1 << 2);           // (2) -> bit 2
+        assert_eq!(machine.buttons[3].0, (1 << 2) | (1 << 3)); // (2,3) -> bits 2,3
+        assert_eq!(machine.buttons[4].0, (1 << 0) | (1 << 2)); // (0,2) -> bits 0,2
+        assert_eq!(machine.buttons[5].0, (1 << 0) | (1 << 1)); // (0,1) -> bits 0,1
+        assert_eq!(machine.jolts, vec![3, 5, 4, 7]);
+        Ok(())
+    }
+
+    #[test]
+    fn test_part1_machine1() -> Result<()> {
+        let r = part1("[.##.] (3) (1,3) (2) (2,3) (0,2) (0,1) {3,5,4,7}")?;
+        assert_eq!(r, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn test_part1_machine2() -> Result<()> {
+        let r = part1("[...#.] (0,2,3,4) (2,3) (0,4) (0,1,2) (1,2,3,4) {7,5,12,7,2}")?;
+        assert_eq!(r, 3);
+        Ok(())
+    }
+
+    #[test]
+    fn test_part1_machine3() -> Result<()> {
+        let r = part1("[.###.#] (0,1,2,3,4) (0,3,4) (0,1,2,4,5) (1,2) {10,11,11,5,10,5}")?;
+        assert_eq!(r, 2);
+        Ok(())
+    }
+
 
     #[test]
     fn test_part1() -> Result<()> {
         let r = part1(TEST_INPUT)?;
-        assert_eq!(r, 0);
+        assert_eq!(r, 7);
         Ok(())
     }
 
