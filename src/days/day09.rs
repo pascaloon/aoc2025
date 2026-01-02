@@ -1,7 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
-use crate::utils::VirtualMap;
 
 pub fn run(input: &str, part: u8) -> Result<()> {
     let r = match part {
@@ -62,11 +61,6 @@ fn part1(input: &str) -> Result<i64> {
 fn part2(input: &str) -> Result<i64> {
     let points = parse_input(input)?;
     
-    let mut map: VirtualMap<char> = VirtualMap::new('.', None);
-    for p in &points {
-        map.set(p.x, p.y, '#');
-    }
-
     // Build ordered path of segments
     let start = points[0];
     let mut current = start;
@@ -86,69 +80,16 @@ fn part2(input: &str) -> Result<i64> {
         match next {
             Some(&p) => {
                 segments.push((current, *p));
-                fill_path(&mut map, current, *p);
                 visited.insert(*p);
                 current = *p;
             }
             None => {
                 segments.push((current, start));
-                fill_path(&mut map, current, start);
                 break;
             }
         }
     }
 
-    // Compute signed area to determine polygon orientation (shoelace formula)
-    // In screen coords (y down): positive = clockwise, negative = counterclockwise
-    let mut signed_area = 0i64;
-    for (from, to) in &segments {
-        signed_area += from.x * to.y - to.x * from.y;
-    }
-    let is_clockwise = signed_area > 0;
-    
-    // Find a seed point inside the polygon by walking along segments
-    // and checking one step perpendicular toward interior
-    let mut seed: Option<(i64, i64)> = None;
-    'outer: for (from, to) in &segments {
-        let dx = (to.x - from.x).signum();
-        let dy = (to.y - from.y).signum();
-        let (perp_dx, perp_dy) = if is_clockwise {
-            (-dy, dx)   // right side (interior for clockwise)
-        } else {
-            (dy, -dx)   // left side (interior for counterclockwise)
-        };
-        
-        // Walk along the segment looking for an interior point
-        let mut x = from.x;
-        let mut y = from.y;
-        while (x, y) != (to.x, to.y) {
-            let sx = x + perp_dx;
-            let sy = y + perp_dy;
-            if *map.get(sx, sy).unwrap() == '.' {
-                seed = Some((sx, sy));
-                break 'outer;
-            }
-            x += dx;
-            y += dy;
-        }
-    }
-    
-    // Flood fill from the seed point
-    if let Some((seed_x, seed_y)) = seed {
-        let mut stack = vec![(seed_x, seed_y)];
-        while let Some((x, y)) = stack.pop() {
-            if *map.get(x, y).unwrap() == '.' {
-                map.set(x, y, 'X');
-                stack.push((x + 1, y));
-                stack.push((x - 1, y));
-                stack.push((x, y + 1));
-                stack.push((x, y - 1));
-            }
-        }
-    }
-    
-    // map.print();
-    
     // Cache areas for all point pairs
     let mut pairs: HashMap<UnorderedPointPair, i64> = HashMap::new();
     for p1 in &points {
@@ -162,47 +103,55 @@ fn part2(input: &str) -> Result<i64> {
         }
     }
     
-    // Find the largest rectangle where all cells are filled
+    // Sort by area descending, find first rectangle with no segments cutting through
+    let mut pairs: Vec<_> = pairs.into_iter().collect();
+    pairs.sort_by_key(|(_, area)| std::cmp::Reverse(*area));
+    
     let max_area = pairs.iter()
-        .filter(|(pair, _)| is_rectangle_filled(&map, &pair.0, &pair.1))
+        .filter(|(pair, _)| !has_segment_cutting_through(&segments, &pair.0, &pair.1))
         .map(|(_, area)| *area)
-        .max()
+        .next()
         .unwrap_or(0);
     
     Ok(max_area)
 }
 
-fn is_rectangle_filled(map: &VirtualMap<char>, p1: &Point, p2: &Point) -> bool {
+fn has_segment_cutting_through(segments: &[(Point, Point)], p1: &Point, p2: &Point) -> bool {
     let min_x = p1.x.min(p2.x);
     let max_x = p1.x.max(p2.x);
     let min_y = p1.y.min(p2.y);
     let max_y = p1.y.max(p2.y);
     
-    for y in min_y..=max_y {
-        for x in min_x..=max_x {
-            let cell = *map.get(x, y).unwrap();
-            if cell != 'X' && cell != '#' {
-                return false;
+    for (seg_start, seg_end) in segments {
+        if seg_start.x == seg_end.x {
+            // Vertical segment
+            let seg_x = seg_start.x;
+            let seg_min_y = seg_start.y.min(seg_end.y);
+            let seg_max_y = seg_start.y.max(seg_end.y);
+            
+            // Check if segment x is strictly inside rectangle x range
+            if seg_x > min_x && seg_x < max_x {
+                // Check if segment y range overlaps with rectangle y range
+                if seg_min_y < max_y && seg_max_y > min_y {
+                    return true;
+                }
+            }
+        } else if seg_start.y == seg_end.y {
+            // Horizontal segment
+            let seg_y = seg_start.y;
+            let seg_min_x = seg_start.x.min(seg_end.x);
+            let seg_max_x = seg_start.x.max(seg_end.x);
+            
+            // Check if segment y is strictly inside rectangle y range
+            if seg_y > min_y && seg_y < max_y {
+                // Check if segment x range overlaps with rectangle x range
+                if seg_min_x < max_x && seg_max_x > min_x {
+                    return true;
+                }
             }
         }
     }
-    true
-}
-
-fn fill_path(map: &mut VirtualMap<char>, from: Point, to: Point) {
-    if from.x == to.x {
-        // Vertical line
-        let (min_y, max_y) = if from.y < to.y { (from.y, to.y) } else { (to.y, from.y) };
-        for y in min_y..=max_y {
-            map.set(from.x, y, 'X');
-        }
-    } else if from.y == to.y {
-        // Horizontal line
-        let (min_x, max_x) = if from.x < to.x { (from.x, to.x) } else { (to.x, from.x) };
-        for x in min_x..=max_x {
-            map.set(x, from.y, 'X');
-        }
-    }
+    false
 }
 
 fn parse_input(input: &str) -> Result<Vec<Point>> {
