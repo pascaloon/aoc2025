@@ -2,6 +2,8 @@
 
 
 use anyhow::{Context, Result};
+use std::collections::{BinaryHeap, HashSet};
+use std::cmp::Reverse;
 
 pub fn run(input: &str, part: u8) -> Result<()> {
     let r = match part {
@@ -16,11 +18,8 @@ pub fn run(input: &str, part: u8) -> Result<()> {
 fn part1(input: &str) -> Result<i64> {
     let machines = parse(input)?;
     let mut total_least_amount_of_button_presses: u64 = 0;
-    let mut i = 1;
     for machine in machines.iter() {
-        println!("Machine {}:", i);
         total_least_amount_of_button_presses += compute_least_amount_of_button_presses(machine);
-        i += 1;
     }
     Ok(total_least_amount_of_button_presses as i64)
 }
@@ -28,26 +27,54 @@ fn part1(input: &str) -> Result<i64> {
 
 
 fn compute_least_amount_of_button_presses(machine: &Machine) -> u64 {
-    let mut queue: Vec<QueueItem> = Vec::new();
-    let current_light_state: u64 = 0;
+    let start_state: u64 = 0;
+    
+    // Check if start is already the goal
+    if start_state == machine.target_lights_state {
+        return 0;
+    }
+    
+    // For admissible heuristic: max bits any button can toggle
+    let max_bits_per_button = machine.buttons.iter()
+        .map(|b| b.0.count_ones())
+        .max()
+        .unwrap_or(1) as u64;
+    
+    // Priority queue: Reverse((priority, state, cost)) for min-heap behavior
+    // priority = cost + heuristic (A* f = g + h)
+    // Heuristic: ceil(hamming_distance / max_bits_per_button) - admissible
+    let mut queue: BinaryHeap<Reverse<(u64, u64, u64)>> = BinaryHeap::new();
+    let mut visited: HashSet<u64> = HashSet::new();
+    
+    visited.insert(start_state);
     
     for btn in machine.buttons.iter() {
-        queue.push(QueueItem {
-            light_state: current_light_state ^ btn.0,
-            pressed_buttons_count: 1,
-        });
+        let new_state = start_state ^ btn.0;
+        let cost = 1u64; // First button press
+        let hamming = (new_state ^ machine.target_lights_state).count_ones() as u64;
+        let heuristic = (hamming + max_bits_per_button - 1) / max_bits_per_button;
+        let priority = cost + heuristic; // A* f = g + h
+        queue.push(Reverse((priority, new_state, cost)));
     }
 
-    while !queue.is_empty() {
-        let current_item = queue.remove(0);
-        if current_item.light_state == machine.target_lights_state {
-            return current_item.pressed_buttons_count;
+    while let Some(Reverse((_, current_state, cost))) = queue.pop() {
+        if !visited.insert(current_state) {
+            continue; // Already visited with lower or equal cost
         }
+        
+        if current_state == machine.target_lights_state {
+            return cost;
+        }
+        
         for btn in machine.buttons.iter() {
-            queue.push(QueueItem {
-                light_state: current_item.light_state ^ btn.0,
-                pressed_buttons_count: current_item.pressed_buttons_count + 1,
-            });
+            let new_state = current_state ^ btn.0;
+            if !visited.contains(&new_state) {
+                let new_cost = cost + 1;
+                let hamming = (new_state ^ machine.target_lights_state).count_ones() as u64;
+                let heuristic = (hamming + max_bits_per_button - 1) / max_bits_per_button;
+                let priority = new_cost + heuristic;
+                queue.push(Reverse((priority, new_state, new_cost)));
+            }
         }
     }
     unreachable!("No solution found")
@@ -68,10 +95,6 @@ struct Machine {
     jolts: Vec<i32>,
 }
 
-struct QueueItem {
-    light_state: u64,
-    pressed_buttons_count: u64,
-}
 
 fn parse(input: &str) -> Result<Vec<Machine>> {
     input.lines().map(parse_machine).collect()
