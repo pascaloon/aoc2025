@@ -1,3 +1,6 @@
+#![allow(dead_code)]
+
+
 use std::collections::HashMap;
 
 use anyhow::Result;
@@ -14,25 +17,37 @@ pub fn run(input: &str, part: u8) -> Result<()> {
 
 fn part1(_input: &str) -> Result<i64> {
     let connections = parse_input(_input)?;
+    let all_paths = find_all_paths(&connections, "you", "out");
+    Ok(all_paths.len() as i64)
+}
 
-    // djkstra traversal of the tree. collect all the paths from "you" to "out"
+fn part2(_input: &str) -> Result<i64> {
+    let connections = parse_input(_input)?;
+    let all_paths = find_all_paths(&connections, "svr", "out");
+    let r = all_paths.iter().filter(|path| path.contains(&"dac") && path.contains(&"fft")).count();
+    Ok(r as i64)
+
+}
+
+
+fn find_all_paths<'a>(
+    connections: &HashMap<&'a str, Vec<&'a str>>,
+    start: &'a str,
+    end: &'a str,
+) -> Vec<Vec<&'a str>> {
     use std::collections::VecDeque;
 
-    // Store: all paths found from "you" to "out"
     let mut all_paths: Vec<Vec<&str>> = Vec::new();
-
-    // Each entry is (current_node, [path-so-far])
     let mut queue = VecDeque::new();
-    queue.push_back(("you", vec!["you"]));
+    queue.push_back((start, vec![start]));
 
     while let Some((node, path)) = queue.pop_front() {
-        if node == "out" {
+        if node == end {
             all_paths.push(path.clone());
             continue;
         }
         if let Some(children) = connections.get(node) {
             for &child in children {
-                // Don't revisit nodes in the current path (prevents cycles)
                 if !path.contains(&child) {
                     let mut new_path = path.clone();
                     new_path.push(child);
@@ -41,12 +56,10 @@ fn part1(_input: &str) -> Result<i64> {
             }
         }
     }
-    Ok(all_paths.len() as i64)
+
+    all_paths
 }
 
-fn part2(_input: &str) -> Result<i64> {
-    Ok(0)
-}
 
 fn parse_input(input: &str) -> Result<HashMap<&str, Vec<&str>>> {
     let mut map = HashMap::new();
@@ -61,7 +74,7 @@ fn parse_input(input: &str) -> Result<HashMap<&str, Vec<&str>>> {
 mod tests {
     use super::*;
 
-    const TEST_INPUT: &str = "\
+    const TEST_INPUT_1: &str = "\
 aaa: you hhh
 you: bbb ccc
 bbb: ddd eee
@@ -75,7 +88,7 @@ iii: out";
 
     #[test]
     fn test_parse_input() -> Result<()> {
-        let parsed = parse_input(TEST_INPUT)?;
+        let parsed = parse_input(TEST_INPUT_1)?;
         assert_eq!(parsed.get("aaa"), Some(&vec!["you", "hhh"]));
         assert_eq!(parsed.get("you"), Some(&vec!["bbb", "ccc"]));
         assert_eq!(parsed.get("bbb"), Some(&vec!["ddd", "eee"]));
@@ -92,15 +105,30 @@ iii: out";
 
     #[test]
     fn test_part1() -> Result<()> {
-        let r = part1(TEST_INPUT)?;
+        let r = part1(TEST_INPUT_1)?;
         assert_eq!(r, 5);
         Ok(())
     }
 
+const TEST_INPUT_2: &str = "\
+svr: aaa bbb
+aaa: fft
+fft: ccc
+bbb: tty
+tty: ccc
+ccc: ddd eee
+ddd: hub
+hub: fff
+eee: dac
+dac: fff
+fff: ggg hhh
+ggg: out
+hhh: out";
+
     #[test]
     fn test_part2() -> Result<()> {
-        let r = part2(TEST_INPUT)?;
-        assert_eq!(r, 0);
+        let r = part2(TEST_INPUT_2)?;
+        assert_eq!(r, 2);
         Ok(())
     }
 }
