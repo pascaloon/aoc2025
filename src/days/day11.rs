@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 
-use std::collections::HashMap;
+use std::collections::{HashMap};
 
 use anyhow::Result;
 
@@ -15,19 +15,12 @@ pub fn run(input: &str, part: u8) -> Result<()> {
     Ok(())
 }
 
-fn part1(_input: &str) -> Result<i64> {
+fn part1(_input: &str) -> Result<u64> {
     let connections = parse_input(_input)?;
     let all_paths = find_all_paths(&connections, "you", "out");
-    Ok(all_paths.len() as i64)
+    Ok(all_paths.len() as u64)
 }
 
-fn part2(_input: &str) -> Result<i64> {
-    let connections = parse_input(_input)?;
-    let all_paths = find_all_paths(&connections, "svr", "out");
-    let r = all_paths.iter().filter(|path| path.contains(&"dac") && path.contains(&"fft")).count();
-    Ok(r as i64)
-
-}
 
 
 fn find_all_paths<'a>(
@@ -60,6 +53,110 @@ fn find_all_paths<'a>(
     all_paths
 }
 
+const MANDATORY_NODES: [&'static str; 2] = ["dac", "fft"];
+const START_NODE: &'static str = "svr";
+const END_NODE: &'static str = "out";
+
+fn part2(_input: &str) -> Result<u64> {
+
+
+    let connections = parse_input(_input)?;
+
+    // node -> bitmask of mandatory nodes contained for the path of that node until the end node.
+    let mut cache: HashMap<&str, CachedItem> = HashMap::new();
+
+    let first = CurrentItem { node: START_NODE };
+
+    println!("filling cache...");
+    fill_cache(&connections, first, &mut cache);
+
+    println!("counting paths...");
+    let mut cache2: HashMap<CurrentItem2, u64> = HashMap::new();
+    let r = count_valid_paths(&connections, CurrentItem2 {node: START_NODE, accumenlated_mandatory_nodes: 0}, &cache, &mut cache2);
+    Ok(r)
+}
+
+fn count_valid_paths<'a>(connections: &HashMap<&'a str, Vec<&'a str>>, item: CurrentItem2<'a>, cache: &HashMap<&'a str, CachedItem>, count_cache: &mut HashMap<CurrentItem2<'a>, u64>) -> u64 {
+    if item.node == END_NODE {
+        // println!("end");
+        return 1;
+    }
+
+    if let Some(&count) = count_cache.get(&item) {
+        return count;
+    }
+
+    let mandatory_nodes_in_subpaths = cache.get(item.node).unwrap().mandatory_nodes_in_subpaths;
+    let combined_mandatory_nodes = mandatory_nodes_in_subpaths | item.accumenlated_mandatory_nodes;
+    if !is_path_valid(combined_mandatory_nodes) {
+        return 0;
+    }
+
+    let accumenlated_mandatory_nodes = compute_current_node_mask(item.node) | item.accumenlated_mandatory_nodes;
+
+    let mut valid_paths_count = 0;
+    for &connection in connections.get(item.node).unwrap() {
+        valid_paths_count += count_valid_paths(connections, CurrentItem2 {node: connection, accumenlated_mandatory_nodes}, cache, count_cache);
+    }
+    count_cache.insert(item, valid_paths_count);
+    valid_paths_count
+}
+
+fn fill_cache<'a>(connections: &HashMap<&'a str, Vec<&'a str>>, item: CurrentItem<'a>, cache: &mut HashMap<&'a str, CachedItem>) -> u32 {
+    // println!("{} - {}", item.node, item.mandatory_nodes_visited);
+
+    if item.node == END_NODE {
+        // end reached
+        return 0;
+    }
+
+    match cache.get(item.node) {
+        Some(CachedItem { mandatory_nodes_in_subpaths: mask }) => {
+            // Can reach the end and contains
+            *mask
+        },
+        None => {
+            // Not cached
+            let mut mandatory_nodes_in_subpaths = compute_current_node_mask(item.node);
+            for &connection in connections.get(item.node).unwrap() {
+                let child_mask = fill_cache(connections, CurrentItem { node: connection }, cache);
+                mandatory_nodes_in_subpaths |= child_mask;
+            }
+
+            cache.insert(item.node, CachedItem { mandatory_nodes_in_subpaths });
+            mandatory_nodes_in_subpaths
+        }
+    }
+}
+
+fn compute_current_node_mask(node: &str) -> u32 {
+    let mut mask_for_node = 0;
+    for (i, &mandatory_node) in MANDATORY_NODES.iter().enumerate()  {
+        let v = (node == mandatory_node) as u32;
+        mask_for_node |= v << i;
+    }
+
+    mask_for_node
+}
+
+fn is_path_valid(mask: u32) -> bool {
+    let mandatory_nodes_visited_count = mask.count_ones();
+    mandatory_nodes_visited_count as usize == MANDATORY_NODES.len()
+}
+
+struct CurrentItem<'a> {
+    node: &'a str
+}
+
+#[derive(Eq, PartialEq, Hash)]
+struct CurrentItem2<'a> {
+    node: &'a str,
+    accumenlated_mandatory_nodes: u32
+}
+
+struct CachedItem {
+    mandatory_nodes_in_subpaths: u32
+}
 
 fn parse_input(input: &str) -> Result<HashMap<&str, Vec<&str>>> {
     let mut map = HashMap::new();
