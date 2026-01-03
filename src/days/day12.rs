@@ -42,6 +42,61 @@ impl Shape {
         }
         (self.bits >> (y * Self::WIDTH + x)) & 1 != 0
     }
+
+    /// Rotate clockwise 90 degrees, `times` times.
+    pub fn rotate(&self, times: usize) -> Self {
+        let mut bits = self.bits;
+        // Rotation mapping (clockwise 90°):
+        // 0 1 2      6 3 0
+        // 3 4 5  ->  7 4 1
+        // 6 7 8      8 5 2
+        // new[i] = old[ROTATE_MAP[i]]
+        const ROTATE_MAP: [u8; 9] = [6, 3, 0, 7, 4, 1, 8, 5, 2];
+
+        for _ in 0..(times % 4) {
+            let mut new_bits: u16 = 0;
+            for (new_pos, &old_pos) in ROTATE_MAP.iter().enumerate() {
+                if (bits >> old_pos) & 1 != 0 {
+                    new_bits |= 1 << new_pos;
+                }
+            }
+            bits = new_bits;
+        }
+        Self { index: self.index, bits }
+    }
+
+    /// Flip horizontally (mirror left-right).
+    pub fn flip_horizontal(&self) -> Self {
+        // 0 1 2      2 1 0
+        // 3 4 5  ->  5 4 3
+        // 6 7 8      8 7 6
+        const FLIP_H_MAP: [u8; 9] = [2, 1, 0, 5, 4, 3, 8, 7, 6];
+
+        let mut new_bits: u16 = 0;
+        for (new_pos, &old_pos) in FLIP_H_MAP.iter().enumerate() {
+            if (self.bits >> old_pos) & 1 != 0 {
+                new_bits |= 1 << new_pos;
+            }
+        }
+        Self { index: self.index, bits: new_bits }
+    }
+
+    /// Flip vertically (mirror top-bottom).
+    pub fn flip_vertical(&self) -> Self {
+        // 0 1 2      6 7 8
+        // 3 4 5  ->  3 4 5
+        // 6 7 8      0 1 2
+        const FLIP_V_MAP: [u8; 9] = [6, 7, 8, 3, 4, 5, 0, 1, 2];
+
+        let mut new_bits: u16 = 0;
+        for (new_pos, &old_pos) in FLIP_V_MAP.iter().enumerate() {
+            if (self.bits >> old_pos) & 1 != 0 {
+                new_bits |= 1 << new_pos;
+            }
+        }
+        Self { index: self.index, bits: new_bits }
+    }
+
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -345,6 +400,118 @@ mod tests {
         }
 
         Ok(())
+    }
+
+    #[test]
+    fn test_rotate_90() {
+        // ##.      .##
+        // #..  ->  ..#
+        // ...      ...
+        let shape = Shape { index: 0, bits: 0b_000_001_011 };
+        let rotated = shape.rotate(1);
+        // .##  -> bits 1,2
+        // ..#  -> bit 5
+        // ...  -> none
+        assert_eq!(rotated.bits, 0b_000_100_110);
+        assert_eq!(rotated.index, 0); // index preserved
+    }
+
+    #[test]
+    fn test_rotate_180() {
+        // ##.      ...
+        // #..  ->  ..#
+        // ...      .##
+        let shape = Shape { index: 0, bits: 0b_000_001_011 };
+        let rotated = shape.rotate(2);
+        // ...  -> none
+        // ..#  -> bit 5
+        // .##  -> bits 7,8
+        assert_eq!(rotated.bits, 0b_110_100_000);
+    }
+
+    #[test]
+    fn test_rotate_270() {
+        // ##.      ...
+        // #..  ->  #..
+        // ...      ##.
+        let shape = Shape { index: 0, bits: 0b_000_001_011 };
+        let rotated = shape.rotate(3);
+        // ...  -> none
+        // #..  -> bit 3
+        // ##.  -> bits 6,7
+        assert_eq!(rotated.bits, 0b_011_001_000);
+    }
+
+    #[test]
+    fn test_rotate_360_identity() {
+        let shape = Shape { index: 5, bits: 0b_111_010_111 };
+        let rotated = shape.rotate(4);
+        assert_eq!(rotated.bits, shape.bits);
+    }
+
+    #[test]
+    fn test_rotate_times_modulo() {
+        let shape = Shape { index: 0, bits: 0b_000_001_011 };
+        // rotate(5) should equal rotate(1)
+        assert_eq!(shape.rotate(5).bits, shape.rotate(1).bits);
+        // rotate(10) should equal rotate(2)
+        assert_eq!(shape.rotate(10).bits, shape.rotate(2).bits);
+    }
+
+    #[test]
+    fn test_flip_horizontal() {
+        // ##.      .##
+        // #..  ->  ..#
+        // ...      ...
+        let shape = Shape { index: 0, bits: 0b_000_001_011 };
+        let flipped = shape.flip_horizontal();
+        assert_eq!(flipped.bits, 0b_000_100_110);
+        assert_eq!(flipped.index, 0); // index preserved
+    }
+
+    #[test]
+    fn test_flip_horizontal_symmetric() {
+        // .#.  is horizontally symmetric
+        // ###
+        // .#.
+        let shape = Shape { index: 0, bits: 0b_010_111_010 };
+        let flipped = shape.flip_horizontal();
+        assert_eq!(flipped.bits, shape.bits);
+    }
+
+    #[test]
+    fn test_flip_horizontal_twice_identity() {
+        let shape = Shape { index: 0, bits: 0b_000_001_011 };
+        let double_flipped = shape.flip_horizontal().flip_horizontal();
+        assert_eq!(double_flipped.bits, shape.bits);
+    }
+
+    #[test]
+    fn test_flip_vertical() {
+        // ##.      ...
+        // #..  ->  #..
+        // ...      ##.
+        let shape = Shape { index: 0, bits: 0b_000_001_011 };
+        let flipped = shape.flip_vertical();
+        assert_eq!(flipped.bits, 0b_011_001_000);
+        assert_eq!(flipped.index, 0); // index preserved
+    }
+
+    #[test]
+    fn test_flip_vertical_symmetric() {
+        // ###  is vertically symmetric
+        // .#.
+        // ###
+        let shape = Shape { index: 0, bits: 0b_111_010_111 };
+        let flipped = shape.flip_vertical();
+        assert_eq!(flipped.bits, shape.bits);
+    }
+
+    #[test]
+    fn test_flip_vertical_twice_identity() {
+        let shape = Shape { index: 0, bits: 0b_000_001_011 };
+        let double_flipped = shape.flip_vertical().flip_vertical();
+        assert_eq!(double_flipped.bits, shape.bits);
     }
 
     #[test]
