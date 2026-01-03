@@ -11,8 +11,40 @@ pub fn run(input: &str, part: u8) -> Result<()> {
 }
 
 fn part1(input: &str) -> Result<i64> {
-    let _puzzle = parse(input)?;
-    Ok(0)
+    let puzzle = parse(input)?;
+
+    let shape_densities: Vec<u32> = puzzle.shapes.iter()
+        .map(|s| s.bits.count_ones())
+        .collect();
+
+    let mut solvables = 0;
+
+    for region in &puzzle.regions {
+        let area = region.width * region.height;
+        let worst_required_space = region.present_counts.iter().cloned().sum::<usize>() * 9;
+        let worst_density = worst_required_space as f32 / area as f32;
+        if worst_density < 1f32 {
+            //println!("region trivially solvable");
+            solvables += 1;
+        } else {
+            let mut total_density = 0;
+            for i in 0..region.present_counts.len() {
+                total_density += region.present_counts[i] as u32 * shape_densities[i];
+            }
+
+            let density = total_density as f32 / area as f32;
+            if density > 1f32 {
+                //println!("region not actually solvable");
+            } else {
+                solvables += 1;
+                //println!("region theoretically solvable!")
+            }
+
+        }
+    }
+
+    // hahahahahhaah it works!!!
+    Ok(solvables)
 }
 
 fn part2(input: &str) -> Result<i64> {
