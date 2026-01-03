@@ -6,3 +6,17 @@ edition = "2024"
 [dependencies]
 anyhow = "1.0.100"
 clap = { version = "4.5.53", features = ["derive"] }
+
+
+[profile.release]
+opt-level = 3          # highest general optimization
+lto = "fat"            # best cross-crate optimization (slowest builds)
+codegen-units = 1      # maximize optimization opportunities (slow builds)
+panic = "abort"        # smaller/faster binaries (no unwinding)
+strip = "symbols"      # smaller binaries (or "debuginfo" / true on newer Cargo)
+debug = 0              # ensure no debuginfo in release
+incremental = false    # avoid incremental artifacts interfering with final codegen
+
+
+[build]
+rustflags = ["-C", "target-cpu=native"]
