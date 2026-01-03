@@ -106,6 +106,93 @@ pub struct Region {
     pub present_counts: Vec<usize>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StampResult {
+    Ok,
+    OutOfBounds,
+    Collision,
+}
+
+/// A region map stored as a 64-bit bitfield.
+/// Maximum supported size: 8x8 = 64 cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegionMap {
+    pub width: usize,
+    pub height: usize,
+    pub bits: u64,
+}
+
+impl RegionMap {
+    /// Create a new empty RegionMap from a Region's dimensions.
+    pub fn new(region: &Region) -> Self {
+        debug_assert!(
+            region.width * region.height <= 64,
+            "Region {}x{} exceeds 64-bit capacity",
+            region.width,
+            region.height
+        );
+        Self {
+            width: region.width,
+            height: region.height,
+            bits: 0,
+        }
+    }
+
+    /// Get the cell at (x, y). Returns false for out-of-bounds.
+    #[inline]
+    pub fn get(&self, x: usize, y: usize) -> bool {
+        if x >= self.width || y >= self.height {
+            return false;
+        }
+        (self.bits >> (y * self.width + x)) & 1 != 0
+    }
+
+    /// Set the cell at (x, y). Panics if out-of-bounds.
+    #[inline]
+    fn set(&mut self, x: usize, y: usize) {
+        debug_assert!(x < self.width && y < self.height);
+        self.bits |= 1 << (y * self.width + x);
+    }
+
+    /// Try to stamp a shape onto the map at position (x, y).
+    /// Returns Ok and stamps the shape only if all shape cells are in bounds
+    /// and don't collide with existing cells.
+    pub fn try_stamp(&mut self, shape: &Shape, x: usize, y: usize) -> StampResult {
+        // First pass: check bounds and collisions
+        for sy in 0..Shape::HEIGHT {
+            for sx in 0..Shape::WIDTH {
+                if !shape.get(sx, sy) {
+                    continue; // Skip empty cells in the shape
+                }
+
+                let map_x = x + sx;
+                let map_y = y + sy;
+
+                // Check bounds
+                if map_x >= self.width || map_y >= self.height {
+                    return StampResult::OutOfBounds;
+                }
+
+                // Check collision
+                if self.get(map_x, map_y) {
+                    return StampResult::Collision;
+                }
+            }
+        }
+
+        // Second pass: actually stamp the shape
+        for sy in 0..Shape::HEIGHT {
+            for sx in 0..Shape::WIDTH {
+                if shape.get(sx, sy) {
+                    self.set(x + sx, y + sy);
+                }
+            }
+        }
+
+        StampResult::Ok
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PuzzleInput {
     pub shapes: Vec<Shape>,
@@ -512,6 +599,126 @@ mod tests {
         let shape = Shape { index: 0, bits: 0b_000_001_011 };
         let double_flipped = shape.flip_vertical().flip_vertical();
         assert_eq!(double_flipped.bits, shape.bits);
+    }
+
+    #[test]
+    fn test_region_map_new() {
+        let region = Region {
+            width: 4,
+            height: 4,
+            present_counts: vec![],
+        };
+        let map = RegionMap::new(&region);
+        assert_eq!(map.width, 4);
+        assert_eq!(map.height, 4);
+        assert_eq!(map.bits, 0);
+    }
+
+    #[test]
+    fn test_region_map_stamp_ok() {
+        let region = Region {
+            width: 5,
+            height: 5,
+            present_counts: vec![],
+        };
+        let mut map = RegionMap::new(&region);
+
+        // Shape: ##. / #.. / ...
+        let shape = Shape { index: 0, bits: 0b_000_001_011 };
+
+        let result = map.try_stamp(&shape, 0, 0);
+        assert_eq!(result, StampResult::Ok);
+
+        // Verify the shape was stamped
+        assert!(map.get(0, 0)); // #
+        assert!(map.get(1, 0)); // #
+        assert!(!map.get(2, 0)); // .
+        assert!(map.get(0, 1)); // #
+        assert!(!map.get(1, 1)); // .
+    }
+
+    #[test]
+    fn test_region_map_stamp_out_of_bounds() {
+        let region = Region {
+            width: 4,
+            height: 4,
+            present_counts: vec![],
+        };
+        let mut map = RegionMap::new(&region);
+
+        // Shape: ##. / #.. / ...
+        let shape = Shape { index: 0, bits: 0b_000_001_011 };
+
+        // Try to stamp at position that would go out of bounds
+        let result = map.try_stamp(&shape, 3, 0);
+        assert_eq!(result, StampResult::OutOfBounds);
+
+        // Map should be unchanged
+        assert_eq!(map.bits, 0);
+    }
+
+    #[test]
+    fn test_region_map_stamp_collision() {
+        let region = Region {
+            width: 5,
+            height: 5,
+            present_counts: vec![],
+        };
+        let mut map = RegionMap::new(&region);
+
+        // Shape: ##. / #.. / ...
+        let shape = Shape { index: 0, bits: 0b_000_001_011 };
+
+        // Stamp first shape at (0, 0)
+        let result = map.try_stamp(&shape, 0, 0);
+        assert_eq!(result, StampResult::Ok);
+
+        // Try to stamp overlapping shape at (1, 0) - should collide at (1, 0)
+        let result = map.try_stamp(&shape, 1, 0);
+        assert_eq!(result, StampResult::Collision);
+
+        // Original stamp should still be intact, no partial changes
+        assert!(map.get(0, 0));
+        assert!(map.get(1, 0));
+        assert!(map.get(0, 1));
+    }
+
+    #[test]
+    fn test_region_map_stamp_adjacent_no_collision() {
+        let region = Region {
+            width: 6,
+            height: 5,
+            present_counts: vec![],
+        };
+        let mut map = RegionMap::new(&region);
+
+        // Shape: ##. / #.. / ...
+        let shape = Shape { index: 0, bits: 0b_000_001_011 };
+
+        // Stamp at (0, 0)
+        assert_eq!(map.try_stamp(&shape, 0, 0), StampResult::Ok);
+
+        // Stamp adjacent at (3, 0) - should fit without collision
+        assert_eq!(map.try_stamp(&shape, 3, 0), StampResult::Ok);
+
+        // Both shapes should be stamped
+        assert!(map.get(0, 0) && map.get(1, 0) && map.get(0, 1));
+        assert!(map.get(3, 0) && map.get(4, 0) && map.get(3, 1));
+    }
+
+    #[test]
+    fn test_region_map_get_out_of_bounds() {
+        let region = Region {
+            width: 4,
+            height: 4,
+            present_counts: vec![],
+        };
+        let map = RegionMap::new(&region);
+
+        // Out of bounds should return false
+        assert!(!map.get(4, 0));
+        assert!(!map.get(0, 4));
+        assert!(!map.get(10, 10));
     }
 
     #[test]
