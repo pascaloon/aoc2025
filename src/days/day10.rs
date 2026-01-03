@@ -83,191 +83,104 @@ fn compute_least_amount_of_button_presses(machine: &Machine) -> u64 {
 
 fn part2(input: &str) -> Result<i64> {
     let machines = parse(input)?;
-
-    let max_jolts_count = machines.iter().map(|m| m.num_jolts).max().unwrap();
-    let max_jolt_val = machines.iter()
-        .map(|m| (0..m.num_jolts).map(|i| get_jolt(m.jolts, i)).max().unwrap())
-        .max().unwrap();
-    println!("max_jolts_count: {}, max_jolt_val: {}", max_jolts_count, max_jolt_val);
-    
     let mut total_least_amount_of_button_presses: u64 = 0;
-    let mut i = 0;
-    for machine in machines.iter() {
-        println!("Machine: {}...", i);
-        println!("Machine: {:?}", machine);
-        i += 1;
-        total_least_amount_of_button_presses += compute_least_amount_of_button_presses_for_jolts(machine);
+    for (i, machine) in machines.iter().enumerate() {
+        println!("Machine {i}...");
+        total_least_amount_of_button_presses += compute_least_amount_of_button_presses_jolts(machine);
     }
     Ok(total_least_amount_of_button_presses as i64)
 }
 
-fn compute_least_amount_of_button_presses_for_jolts(machine: &Machine) -> u64 {
-    let num_jolts = machine.num_jolts;
-    let num_buttons = machine.buttons.len();
-    
-    // Convert targets to array for easier manipulation
-    let mut remaining: Vec<i32> = (0..num_jolts)
-        .map(|i| get_jolt(machine.jolts, i))
-        .collect();
-    
-    // Track which buttons are still available (not yet determined)
-    let mut button_available: Vec<bool> = vec![true; num_buttons];
-    let mut button_presses: Vec<i32> = vec![0; num_buttons];
-    
-    // Precompute which positions each button affects
-    let button_positions: Vec<Vec<usize>> = machine.buttons.iter()
-        .map(|btn| {
-            (0..num_jolts)
-                .filter(|&i| (btn.0 >> i) & 1 == 1)
-                .collect()
-        })
-        .collect();
-    
-    // Constraint propagation: if a position can only be covered by one button,
-    // that button's press count is determined
-    let mut changed = true;
-    let mut total_cost = 0u64;
-    
-    while changed {
-        changed = false;
-        
-        for pos in 0..num_jolts {
-            if remaining[pos] <= 0 {
-                continue;
-            }
-            
-            // Find available buttons that can affect this position
-            let covering_buttons: Vec<usize> = (0..num_buttons)
-                .filter(|&b| button_available[b] && button_positions[b].contains(&pos))
-                .collect();
-            
-            if covering_buttons.is_empty() && remaining[pos] > 0 {
-                unreachable!("Position {} needs {} but no button can cover it", pos, remaining[pos]);
-            }
-            
-            if covering_buttons.len() == 1 {
-                // Only one button can cover this position - it's forced
-                let btn = covering_buttons[0];
-                let presses = remaining[pos];
-                
-                // Check this doesn't exceed any other position this button affects
-                let max_allowed = button_positions[btn].iter()
-                    .map(|&p| remaining[p])
-                    .min()
-                    .unwrap();
-                
-                if presses > max_allowed {
-                    unreachable!("Forced button {} needs {} presses but position limits to {}", 
-                                 btn, presses, max_allowed);
-                }
-                
-                // Apply this button
-                button_presses[btn] = presses;
-                button_available[btn] = false;
-                total_cost += presses as u64;
-                
-                for &p in &button_positions[btn] {
-                    remaining[p] -= presses;
-                }
-                
-                changed = true;
+/// Apply a button press to a jolt state: increment counters indicated by button mask
+#[inline]
+fn apply_button_to_jolts(state: u128, btn: &Button, num_counters: usize) -> u128 {
+    let mut new_state = state;
+    for i in 0..num_counters {
+        if btn.0 & (1 << i) != 0 {
+            let current = get_jolt(new_state, i);
+            // Clear old value and set new value (increment by 1)
+            new_state &= !(JOLT_MASK << (i as u32 * BITS_PER_JOLT));
+            new_state |= ((current + 1) as u128 & JOLT_MASK) << (i as u32 * BITS_PER_JOLT);
+        }
+    }
+    new_state
+}
+
+/// Check if any counter in state exceeds the corresponding target
+#[inline]
+fn exceeds_jolt_target(state: u128, target: u128, num_counters: usize) -> bool {
+    for i in 0..num_counters {
+        if get_jolt(state, i) > get_jolt(target, i) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Admissible heuristic: max remaining value across all counters
+/// (since each button press can increment each counter by at most 1)
+#[inline]
+fn jolt_heuristic(state: u128, target: u128, num_counters: usize) -> u64 {
+    let mut max_remaining = 0u64;
+    for i in 0..num_counters {
+        let current = get_jolt(state, i) as u64;
+        let goal = get_jolt(target, i) as u64;
+        if goal > current {
+            max_remaining = max_remaining.max(goal - current);
+        }
+    }
+    max_remaining
+}
+
+fn compute_least_amount_of_button_presses_jolts(machine: &Machine) -> u64 {
+    let num_counters = machine.num_jolts;
+    let target = machine.jolts;
+
+    // Start state: all counters = 0
+    let start_state: u128 = 0;
+
+    // Check if start is already the goal
+    if start_state == target {
+        return 0;
+    }
+
+    // Priority queue: Reverse((priority, state, cost)) for min-heap behavior
+    // priority = cost + heuristic (A* f = g + h)
+    let mut queue: BinaryHeap<Reverse<(u64, u128, u64)>> = BinaryHeap::new();
+    let mut visited: HashSet<u128> = HashSet::new();
+
+    visited.insert(start_state);
+
+    for btn in machine.buttons.iter() {
+        let new_state = apply_button_to_jolts(start_state, btn, num_counters);
+        if !exceeds_jolt_target(new_state, target, num_counters) {
+            let cost = 1u64;
+            let h = jolt_heuristic(new_state, target, num_counters);
+            let priority = cost + h;
+            queue.push(Reverse((priority, new_state, cost)));
+        }
+    }
+
+    while let Some(Reverse((_, current_state, cost))) = queue.pop() {
+        if !visited.insert(current_state) {
+            continue; // Already visited with lower or equal cost
+        }
+
+        if current_state == target {
+            return cost;
+        }
+
+        for btn in machine.buttons.iter() {
+            let new_state = apply_button_to_jolts(current_state, btn, num_counters);
+            if !exceeds_jolt_target(new_state, target, num_counters) && !visited.contains(&new_state) {
+                let new_cost = cost + 1;
+                let h = jolt_heuristic(new_state, target, num_counters);
+                let priority = new_cost + h;
+                queue.push(Reverse((priority, new_state, new_cost)));
             }
         }
     }
-    
-    // Check if already solved
-    if remaining.iter().all(|&r| r == 0) {
-        return total_cost;
-    }
-    
-    // Collect remaining buttons and sort by coverage (most positions first)
-    let mut active_buttons: Vec<usize> = (0..num_buttons)
-        .filter(|&b| button_available[b])
-        .collect();
-    active_buttons.sort_by_key(|&b| std::cmp::Reverse(button_positions[b].len()));
-    
-    // Build position -> active button index mapping
-    let active_button_positions: Vec<Vec<usize>> = active_buttons.iter()
-        .map(|&b| button_positions[b].clone())
-        .collect();
-    
-    let mut pos_to_active_buttons: Vec<Vec<usize>> = vec![vec![]; num_jolts];
-    for (idx, positions) in active_button_positions.iter().enumerate() {
-        for &pos in positions {
-            pos_to_active_buttons[pos].push(idx);
-        }
-    }
-    
-    // Backtracking search over remaining button press counts
-    fn search(
-        button_idx: usize,
-        button_positions: &[Vec<usize>],
-        pos_to_buttons: &[Vec<usize>],
-        remaining: &mut [i32],
-        current_cost: u64,
-        best_cost: &mut u64,
-    ) {
-        if current_cost >= *best_cost {
-            return;
-        }
-        
-        // Lower bound check
-        let mut max_remaining = 0;
-        for (pos, &r) in remaining.iter().enumerate() {
-            if r <= 0 { continue; }
-            let can_cover = pos_to_buttons[pos].iter().any(|&bi| bi >= button_idx);
-            if !can_cover {
-                return; // Can't reach solution
-            }
-            max_remaining = max_remaining.max(r);
-        }
-        
-        if current_cost + max_remaining as u64 >= *best_cost {
-            return;
-        }
-        
-        if button_idx == button_positions.len() {
-            if remaining.iter().all(|&r| r == 0) {
-                *best_cost = current_cost;
-            }
-            return;
-        }
-        
-        let positions = &button_positions[button_idx];
-        let max_presses = if positions.is_empty() {
-            0
-        } else {
-            positions.iter().map(|&i| remaining[i]).min().unwrap().max(0)
-        };
-        
-        // Try higher press counts first
-        for presses in (0..=max_presses).rev() {
-            for &i in positions {
-                remaining[i] -= presses;
-            }
-            
-            search(
-                button_idx + 1,
-                button_positions,
-                pos_to_buttons,
-                remaining,
-                current_cost + presses as u64,
-                best_cost,
-            );
-            
-            for &i in positions {
-                remaining[i] += presses;
-            }
-        }
-    }
-    
-    let mut best_cost = u64::MAX;
-    search(0, &active_button_positions, &pos_to_active_buttons, &mut remaining, 0, &mut best_cost);
-    
-    if best_cost == u64::MAX {
-        unreachable!("No solution found");
-    }
-    total_cost + best_cost
+    unreachable!("No solution found")
 }
 
 const BITS_PER_JOLT: u32 = 10;
