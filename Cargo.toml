@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 anyhow = "1.0.100"
 clap = { version = "4.5.53", features = ["derive"] }
+z3 = { version = "0.12", features = ["static-link-z3"] }
 
 
 [profile.release]

@@ -1,9 +1,10 @@
 #![allow(dead_code)]
 
-
 use anyhow::{Context, Result};
 use std::collections::{BinaryHeap, HashSet};
 use std::cmp::Reverse;
+use z3::ast::Ast;
+use z3::{Config, Context as Z3Context, Optimize, SatResult};
 
 pub fn run(input: &str, part: u8) -> Result<()> {
     let r = match part {
@@ -85,10 +86,81 @@ fn part2(input: &str) -> Result<i64> {
     let machines = parse(input)?;
     let mut total_least_amount_of_button_presses: u64 = 0;
     for (i, machine) in machines.iter().enumerate() {
-        println!("Machine {i}...");
-        total_least_amount_of_button_presses += compute_least_amount_of_button_presses_jolts(machine);
+        //println!("Machine {i}...");
+        total_least_amount_of_button_presses += compute_least_amount_of_button_presses_z3(machine);
     }
     Ok(total_least_amount_of_button_presses as i64)
+}
+
+/// Use Z3 SMT solver to find the minimum number of button presses
+/// This is an integer linear programming problem:
+/// - Variables: x_i = number of times button i is pressed (non-negative integer)
+/// - Constraints: for each joltage counter j, sum of x_i where button i affects j = target[j]
+/// - Objective: minimize sum of all x_i
+fn compute_least_amount_of_button_presses_z3(machine: &Machine) -> u64 {
+    let cfg = Config::new();
+    let ctx = Z3Context::new(&cfg);
+    let opt = Optimize::new(&ctx);
+
+    // Create integer variables for each button (number of times pressed)
+    let button_vars: Vec<z3::ast::Int> = machine
+        .buttons
+        .iter()
+        .enumerate()
+        .map(|(i, _)| z3::ast::Int::new_const(&ctx, format!("btn_{}", i)))
+        .collect();
+
+    // Each button press count must be non-negative
+    let zero = z3::ast::Int::from_i64(&ctx, 0);
+    for var in &button_vars {
+        opt.assert(&var.ge(&zero));
+    }
+
+    // For each joltage counter, the sum of button presses affecting it must equal the target
+    for counter_idx in 0..machine.num_jolts {
+        let target_value = get_jolt(machine.jolts, counter_idx) as i64;
+        let target = z3::ast::Int::from_i64(&ctx, target_value);
+
+        // Sum all button presses that affect this counter
+        let mut sum_terms: Vec<&z3::ast::Int> = Vec::new();
+        for (btn_idx, btn) in machine.buttons.iter().enumerate() {
+            // Check if this button affects this counter
+            if btn.0 & (1 << counter_idx) != 0 {
+                sum_terms.push(&button_vars[btn_idx]);
+            }
+        }
+
+        if sum_terms.is_empty() {
+            // No button affects this counter - target must be 0
+            if target_value != 0 {
+                panic!("Counter {} has target {} but no button affects it", counter_idx, target_value);
+            }
+        } else {
+            // Create the sum constraint
+            let sum = z3::ast::Int::add(&ctx, &sum_terms);
+            opt.assert(&sum._eq(&target));
+        }
+    }
+
+    // Minimize total button presses
+    let all_vars: Vec<&z3::ast::Int> = button_vars.iter().collect();
+    let total_presses = z3::ast::Int::add(&ctx, &all_vars);
+    opt.minimize(&total_presses);
+
+    // Solve
+    match opt.check(&[]) {
+        SatResult::Sat => {
+            let model = opt.get_model().expect("Model should exist after SAT");
+            let result = model.eval(&total_presses, true).expect("Should be able to evaluate total");
+            result.as_i64().expect("Result should be an integer") as u64
+        }
+        SatResult::Unsat => {
+            panic!("No solution found - constraints are unsatisfiable");
+        }
+        SatResult::Unknown => {
+            panic!("Z3 returned unknown");
+        }
+    }
 }
 
 /// Apply a button press to a jolt state: increment counters indicated by button mask
