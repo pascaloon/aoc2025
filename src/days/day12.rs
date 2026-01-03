@@ -113,29 +113,31 @@ pub enum StampResult {
     Collision,
 }
 
-/// A region map stored as a 64-bit bitfield.
-/// Maximum supported size: 8x8 = 64 cells.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A region map stored as a bitfield using Vec<u64>.
+/// Supports regions up to any size (e.g., 99x99 = 9801 cells).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegionMap {
     pub width: usize,
     pub height: usize,
-    pub bits: u64,
+    bits: Vec<u64>,
 }
 
 impl RegionMap {
     /// Create a new empty RegionMap from a Region's dimensions.
     pub fn new(region: &Region) -> Self {
-        debug_assert!(
-            region.width * region.height <= 64,
-            "Region {}x{} exceeds 64-bit capacity",
-            region.width,
-            region.height
-        );
+        let total_bits = region.width * region.height;
+        let num_chunks = (total_bits + 63) / 64; // ceil division
         Self {
             width: region.width,
             height: region.height,
-            bits: 0,
+            bits: vec![0; num_chunks],
         }
+    }
+
+    /// Returns true if no cells are occupied.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.bits.iter().all(|&chunk| chunk == 0)
     }
 
     /// Get the cell at (x, y). Returns false for out-of-bounds.
@@ -144,14 +146,20 @@ impl RegionMap {
         if x >= self.width || y >= self.height {
             return false;
         }
-        (self.bits >> (y * self.width + x)) & 1 != 0
+        let linear = y * self.width + x;
+        let chunk = linear / 64;
+        let bit = linear % 64;
+        (self.bits[chunk] >> bit) & 1 != 0
     }
 
     /// Set the cell at (x, y). Panics if out-of-bounds.
     #[inline]
     fn set(&mut self, x: usize, y: usize) {
         debug_assert!(x < self.width && y < self.height);
-        self.bits |= 1 << (y * self.width + x);
+        let linear = y * self.width + x;
+        let chunk = linear / 64;
+        let bit = linear % 64;
+        self.bits[chunk] |= 1 << bit;
     }
 
     /// Try to stamp a shape onto the map at position (x, y).
@@ -611,7 +619,7 @@ mod tests {
         let map = RegionMap::new(&region);
         assert_eq!(map.width, 4);
         assert_eq!(map.height, 4);
-        assert_eq!(map.bits, 0);
+        assert!(map.is_empty());
     }
 
     #[test]
@@ -654,7 +662,7 @@ mod tests {
         assert_eq!(result, StampResult::OutOfBounds);
 
         // Map should be unchanged
-        assert_eq!(map.bits, 0);
+        assert!(map.is_empty());
     }
 
     #[test]
@@ -719,6 +727,50 @@ mod tests {
         assert!(!map.get(4, 0));
         assert!(!map.get(0, 4));
         assert!(!map.get(10, 10));
+    }
+
+    #[test]
+    fn test_region_map_large() {
+        // 99x99 = 9801 cells, requires ceil(9801/64) = 154 u64 chunks
+        let region = Region {
+            width: 99,
+            height: 99,
+            present_counts: vec![],
+        };
+        let mut map = RegionMap::new(&region);
+        assert!(map.is_empty());
+
+        // Shape: ##. / #.. / ...
+        let shape = Shape { index: 0, bits: 0b_000_001_011 };
+
+        // Stamp at origin
+        assert_eq!(map.try_stamp(&shape, 0, 0), StampResult::Ok);
+        assert!(map.get(0, 0));
+        assert!(map.get(1, 0));
+        assert!(map.get(0, 1));
+
+        // Stamp near the end (96, 96) - shape extends to (98, 98)
+        assert_eq!(map.try_stamp(&shape, 96, 96), StampResult::Ok);
+        assert!(map.get(96, 96));
+        assert!(map.get(97, 96));
+        assert!(map.get(96, 97));
+
+        // Stamp in the middle, crossing u64 chunk boundaries
+        // Position 63 in a 99-wide row is near chunk boundary
+        assert_eq!(map.try_stamp(&shape, 62, 50), StampResult::Ok);
+        assert!(map.get(62, 50));
+        assert!(map.get(63, 50));
+        assert!(map.get(62, 51));
+
+        // Out of bounds - shape at (98, 98) would need (99, 98) which is out
+        assert_eq!(map.try_stamp(&shape, 98, 98), StampResult::OutOfBounds);
+
+        // Collision with first stamp
+        assert_eq!(map.try_stamp(&shape, 0, 0), StampResult::Collision);
+
+        // Verify cells that should still be empty
+        assert!(!map.get(50, 50));
+        assert!(!map.get(98, 98));
     }
 
     #[test]
